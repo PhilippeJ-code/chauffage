@@ -49,7 +49,8 @@ $eqLogics = eqLogic::byType($plugin->getId());
       <li role="presentation"><a href="#" class="eqLogicAction" aria-controls="home" role="tab" data-toggle="tab" data-action="returnToThumbnailDisplay"><i class="fa fa-arrow-circle-left"></i></a></li>
       <li role="presentation" class="active"><a href="#eqlogictab" aria-controls="home" role="tab" data-toggle="tab"><i class="fas fa-tachometer-alt"></i> {{Equipement}}</a></li>
       <li role="presentation"><a href="#consignestab" role="tab" data-toggle="tab"><i class="fa fa-list-alt"></i> {{Consignes}}</a></li>
-      <li role="presentation"><a href="#chauffagetab" role="tab" data-toggle="tab"><i class="fa fa-list-alt"></i> {{Chauffage}}</a></li>
+      <li role="presentation"><a href="#chauffagetab" role="tab" data-toggle="tab"><i class="fas fa-fire"></i> {{Chauffage}}</a></li>
+      <li role="presentation"><a href="#ouverturestab" role="tab" data-toggle="tab"><i class="fas fa-door-open"></i> {{Ouvertures}}</a></li>
       <li role="presentation"><a href="#commandtab" aria-controls="profile" role="tab" data-toggle="tab"><i class="fa fa-list-alt"></i> {{Commandes}}</a></li>
     </ul>
     <div class="tab-content" style="height:calc(100% - 50px);overflow:auto;overflow-x: hidden;">
@@ -122,6 +123,17 @@ $eqLogics = eqLogic::byType($plugin->getId());
               <div class="col-sm-2">
                 <input type="number" step="0.5" class="eqLogicAttr form-control tooltips" data-l1key="configuration"
                   data-l2key="consigne_max" placeholder="30" />
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label class="col-sm-2 control-label">{{Pas de consigne (°C)}}
+                <sup><i class="fas fa-question-circle tooltips"
+                    title="{{Incrément utilisé par les boutons + et - du widget (0.5 par défaut)}}"></i></sup>
+              </label>
+              <div class="col-sm-2">
+                <input type="number" step="0.1" min="0.1" max="5" class="eqLogicAttr form-control tooltips" data-l1key="configuration"
+                  data-l2key="step_consigne" placeholder="0.5" />
               </div>
             </div>
 
@@ -209,6 +221,43 @@ $eqLogics = eqLogic::byType($plugin->getId());
               </div>
             </div>
 
+            <legend>{{Sécurité et anti-court-cycle}}</legend>
+
+            <div class="form-group">
+              <label class="col-sm-2 control-label">{{Délai max sonde muette (min)}}
+                <sup><i class="fas fa-question-circle tooltips"
+                    title="{{Coupe le chauffage par sécurité si la sonde intérieure ne répond plus depuis ce délai (0 = désactivé)}}"></i></sup>
+              </label>
+              <div class="col-sm-2">
+                <input type="number" step="1" min="0" class="eqLogicAttr form-control tooltips" data-l1key="configuration"
+                  data-l2key="delai_sonde_muette" placeholder="0" />
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label class="col-sm-2 control-label">{{Durée min de chauffe (min)}}
+                <sup><i class="fas fa-question-circle tooltips"
+                    title="{{Durée minimale avant d'autoriser l'arrêt par hystérésis (0 = désactivé)}}"></i></sup>
+              </label>
+              <div class="col-sm-2">
+                <input type="number" step="1" min="0" class="eqLogicAttr form-control tooltips" data-l1key="configuration"
+                  data-l2key="duree_min_chauffe" placeholder="0" />
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label class="col-sm-2 control-label">{{Durée min d'arrêt (min)}}
+                <sup><i class="fas fa-question-circle tooltips"
+                    title="{{Durée minimale avant d'autoriser un redémarrage par hystérésis (0 = désactivé)}}"></i></sup>
+              </label>
+              <div class="col-sm-2">
+                <input type="number" step="1" min="0" class="eqLogicAttr form-control tooltips" data-l1key="configuration"
+                  data-l2key="duree_min_arret" placeholder="0" />
+              </div>
+            </div>
+
+            <legend>{{Anticipation calendrier}}</legend>
+
             <div class="form-group">
               <label class="col-sm-2 control-label">{{Température minimum (°C)}}
                 <sup><i class="fas fa-question-circle tooltips"
@@ -228,6 +277,16 @@ $eqLogics = eqLogic::byType($plugin->getId());
               <div class="col-sm-2">
                 <input type="number" step="1" min="0" class="eqLogicAttr form-control tooltips" data-l1key="configuration"
                   data-l2key="secondes_par_degre" placeholder="0" />
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label class="col-sm-2 control-label">{{Apprentissage automatique}}
+                <sup><i class="fas fa-question-circle tooltips"
+                    title="{{Ajuste automatiquement les secondes par degré par moyenne glissante lors des montées en température >= 3 °C}}"></i></sup>
+              </label>
+              <div class="col-sm-2">
+                <input type="checkbox" class="eqLogicAttr" data-l1key="configuration" data-l2key="auto_learn_spd" />
               </div>
             </div>
           </fieldset>
@@ -255,6 +314,46 @@ $eqLogics = eqLogic::byType($plugin->getId());
                   style="position: relative; top : 5px;"><i class="fas fa-plus-circle"></i> {{Ajouter une action}}</a>
               </legend>
               <div id="div_chf_non"></div>
+            </div>
+          </fieldset>
+        </form>
+      </div>
+
+      <!-- Onglet Ouvertures -->
+      <div role="tabpanel" class="tab-pane" id="ouverturestab">
+        <form class="form-horizontal">
+          <fieldset>
+            <br /><br />
+
+            <div class="form-group">
+              <label class="col-sm-2 control-label">{{Délai avant coupure (min)}}
+                <sup><i class="fas fa-question-circle tooltips"
+                    title="{{Temps pendant lequel une ouverture doit rester ouverte avant de suspendre la chauffe (0 = immédiat)}}"></i></sup>
+              </label>
+              <div class="col-sm-2">
+                <input type="number" step="1" min="0" class="eqLogicAttr form-control tooltips" data-l1key="configuration"
+                  data-l2key="ouverture_delai_arret" placeholder="0" />
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label class="col-sm-2 control-label">{{Délai avant reprise (min)}}
+                <sup><i class="fas fa-question-circle tooltips"
+                    title="{{Temps après fermeture de toutes les ouvertures avant de reprendre la chauffe (0 = immédiat)}}"></i></sup>
+              </label>
+              <div class="col-sm-2">
+                <input type="number" step="1" min="0" class="eqLogicAttr form-control tooltips" data-l1key="configuration"
+                  data-l2key="ouverture_delai_reprise" placeholder="0" />
+              </div>
+            </div>
+
+            <div>
+              <legend>
+                {{Capteurs d'ouverture}}
+                <a class="btn btn-primary btn-xs pull-right addOpening"
+                  style="position: relative; top : 5px;"><i class="fas fa-plus-circle"></i> {{Ajouter un capteur}}</a>
+              </legend>
+              <div id="div_ouvertures"></div>
             </div>
           </fieldset>
         </form>

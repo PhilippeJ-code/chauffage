@@ -1,10 +1,17 @@
 # Changelog Chauffage
 
-## Corrections et améliorations
-- Correction de bugs critiques PHP 8 (variable non définie dans `off()`, `return` au lieu de `continue` dans `cron()`, division par zéro et gestion des configurations vides).
-- Correction du calcul de `getNextState()` (réinitialisation de `$position` par événement et filtrage des occurrences à plus de 120 s).
-- Correction de la validation de la consigne côté serveur (`thermostat`) et côté widget (`-Infinity`, valeurs vides/`NaN`).
-- Isolation JavaScript des widgets Dashboard et Mobile (compatibilité multi-équipements), correction du HTML et du chevauchement mobile.
-- Refactorisation du backend (`chauffage.class.php`), activation du cache widget (`postToHtml`) et amélioration des logs.
-- Modernisation de l'interface de configuration Jeedom 4.4 (suppression des `<form>` imbriqués, champs numériques, délégation JS asynchrone, protection des commandes système).
-- Nettoyage des fichiers inutilisés issus du template de plugin.
+## Évolutions fonctionnelles & finitions
+- Ajout de la sécurité **sonde muette** (coupure automatique + message d'alerte Jeedom).
+- Ajout de la **détection d'ouvertures** (fenêtres/portes) avec délais configurables avant coupure et avant reprise.
+- Ajout de la protection **anti-court-cycle** (durées minimales de chauffe et d'arrêt).
+- Ajout de la commande **Temps de chauffe du jour** (`heatingTime`) et de l'**apprentissage automatique** des secondes par degré.
+- Ajout des **Generic Types** Jeedom (`THERMOSTAT_*`) pour la compatibilité Jeedom Connect, HomeKit et assistants vocaux.
+- Ajout du **pas de consigne** configurable, du **debounce** (400 ms) sur les boutons `+` / `-` du widget, et de l'affichage du jour dans `Etat on suivant` au-delà de 24 h.
+- Unification des templates Dashboard et Mobile en un seul fichier.
+- Ajout du réordonnancement par glisser-déposer (Sortable) sur les listes d'actions et rechargement automatique des options lors d'une saisie manuelle.
+- Normalisation des paramètres dans `preSave()`, coupure de sécurité lors de la désactivation d'un équipement, rafraîchissement immédiat à la sauvegarde et écoute temps réel de la sonde extérieure.
+- Alignement du fichier `LICENSE` sur GNU GPL v3.
+
+## Corrections précédentes
+- Correction de bugs critiques PHP 8 (`off()`, `cron()`, `getNextState()`, `execute()`, gestion des configurations vides).
+- Isolation JS des widgets, correction HTML/CSS et nettoyage du template de plugin.

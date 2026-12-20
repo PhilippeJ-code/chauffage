@@ -189,11 +189,32 @@
     color: #808080;
     top: 30px;
   }
+
+  /* Ajustements spécifiques version mobile */
+  .eqLogic[data-eqLogic_uid="#uid#"][data-version="mobile"] .classTemperature#uid# {
+    left: 30px;
+    text-align: left;
+  }
+
+  .eqLogic[data-eqLogic_uid="#uid#"][data-version="mobile"] .classConsigne#uid# {
+    height: 115px;
+    top: 25px;
+  }
+
+  .eqLogic[data-eqLogic_uid="#uid#"][data-version="mobile"] .classFleches#uid# {
+    width: 45px;
+    height: 45px;
+  }
+
+  .eqLogic[data-eqLogic_uid="#uid#"][data-version="mobile"] .classValeurConsigne#uid# {
+    font-size: 28px;
+  }
 </style>
 
 <script type="text/javascript">
   (() => {
     let currentConsigne = NaN;
+    let consigneDebounceTimer = null;
 
     const formatTemp = (value, emptyFallback) => {
       if (value === '' || value === null || value === undefined) {
@@ -280,18 +301,26 @@
     updateMode({ display_value: '#mode#' });
 
     // Consigne
-    const updateConsigne = (_options) => {
+    const renderConsigne = (val) => {
       const el = document.getElementById('idConsigne#uid#');
-      const parsed = parseFloat(_options.display_value);
+      const parsed = parseFloat(val);
       currentConsigne = Number.isNaN(parsed) ? NaN : Math.round(parsed * 10) / 10;
       if (el) {
         el.textContent = formatTemp(currentConsigne, '--°');
       }
     };
+
+    const updateConsigne = (_options) => {
+      // Ignore les mises à jour serveur pendant qu'un clic utilisateur est en cours de debounce
+      if (consigneDebounceTimer !== null) {
+        return;
+      }
+      renderConsigne(_options.display_value);
+    };
     if ('#idConsigne#' !== '') {
       jeedom.cmd.addUpdateFunction('#idConsigne#', updateConsigne);
     }
-    updateConsigne({ display_value: '#consigne#' });
+    renderConsigne('#consigne#');
 
     // Prochaine chauffe
     const updateNextOnDate = (_options) => {
@@ -309,14 +338,14 @@
     }
     updateNextOnDate({ display_value: '#nextOnDate#' });
 
-    // Moins-Plus consigne température
+    // Moins-Plus consigne température avec debounce (400 ms)
     const minConsigne = ('#minConsigne#' === '' || Number.isNaN(parseFloat('#minConsigne#')))
       ? -Infinity
       : parseFloat('#minConsigne#');
     const maxConsigne = ('#maxConsigne#' === '' || Number.isNaN(parseFloat('#maxConsigne#')))
       ? Infinity
       : parseFloat('#maxConsigne#');
-    const stepConsigne = Number.isNaN(parseFloat('#stepConsigne#'))
+    const stepConsigne = (Number.isNaN(parseFloat('#stepConsigne#')) || parseFloat('#stepConsigne#') <= 0)
       ? 0.5
       : parseFloat('#stepConsigne#');
 
@@ -325,13 +354,20 @@
       if (clamped === currentConsigne) {
         return;
       }
-      updateConsigne({ display_value: clamped });
-      if ('#idThermostat#' !== '') {
-        jeedom.cmd.execute({
-          id: '#idThermostat#',
-          value: { slider: clamped }
-        });
+      renderConsigne(clamped);
+
+      if (consigneDebounceTimer !== null) {
+        clearTimeout(consigneDebounceTimer);
       }
+      consigneDebounceTimer = setTimeout(() => {
+        consigneDebounceTimer = null;
+        if ('#idThermostat#' !== '') {
+          jeedom.cmd.execute({
+            id: '#idThermostat#',
+            value: { slider: currentConsigne }
+          });
+        }
+      }, 400);
     };
 
     const btnMoins = document.getElementById('idMoins#uid#');

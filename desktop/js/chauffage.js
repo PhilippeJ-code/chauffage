@@ -24,7 +24,8 @@ var CHAUFFAGE_SYSTEM_CMDS = [
   'extTemperature',
   'mode',
   'nextOnDate',
-  'secondsPerDegree'
+  'secondsPerDegree',
+  'heatingTime'
 ];
 
 var CHAUFFAGE_ACTION_GROUPS = ['csg_on', 'csg_off', 'chf_oui', 'chf_non'];
@@ -60,12 +61,48 @@ function insertValueInInput(inputEl, text) {
   }
 }
 
+function reloadActionOptions(row, cmdValue) {
+  const optionsContainer = row ? row.querySelector('.actionOptions') : null;
+  if (!optionsContainer) {
+    return;
+  }
+  const trimmed = (cmdValue || '').trim();
+  if (trimmed === '') {
+    optionsContainer.innerHTML = '';
+    return;
+  }
+  jeedom.cmd.displayActionOption(trimmed, '', (html) => {
+    optionsContainer.innerHTML = html;
+    executeInlineScripts(optionsContainer);
+  });
+}
+
+function initSortableActionLists() {
+  if (typeof Sortable === 'undefined') {
+    return;
+  }
+  CHAUFFAGE_ACTION_GROUPS.forEach((group) => {
+    const container = document.getElementById('div_' + group);
+    if (container && !container.dataset.sortableInit) {
+      container.dataset.sortableInit = '1';
+      Sortable.create(container, {
+        handle: '.bt_sortable',
+        draggable: '.' + group,
+        animation: 150
+      });
+    }
+  });
+}
+
 // Délégation des événements sur le bloc eqLogic (recréé à chaque navigation SPA Jeedom)
 (() => {
   const container = document.querySelector('#div_pageContainer .eqLogic') || document.querySelector('.eqLogic');
   if (!container) {
     return;
   }
+
+  initSortableActionLists();
+
   container.addEventListener('click', (event) => {
     const addBtn = event.target.closest('.addAction');
     if (addBtn) {
@@ -91,17 +128,11 @@ function insertValueInInput(inputEl, text) {
         return;
       }
       const cmdInput = row.querySelector('.expressionAttr[data-l1key=cmd]');
-      const optionsContainer = row.querySelector('.actionOptions');
       jeedom.cmd.getSelectModal({ cmd: { type: 'action' } }, (result) => {
         if (cmdInput) {
           cmdInput.value = result.human;
         }
-        jeedom.cmd.displayActionOption(result.human, '', (html) => {
-          if (optionsContainer) {
-            optionsContainer.innerHTML = html;
-            executeInlineScripts(optionsContainer);
-          }
-        });
+        reloadActionOptions(row, result.human);
       });
       return;
     }
@@ -113,6 +144,46 @@ function insertValueInInput(inputEl, text) {
       jeedom.cmd.getSelectModal({ cmd: { type: 'info', subType: 'numeric' } }, (result) => {
         insertValueInInput(inputEl, result.human);
       });
+      return;
+    }
+
+    const addOpeningBtn = event.target.closest('.addOpening');
+    if (addOpeningBtn) {
+      addOpening({});
+      return;
+    }
+
+    const removeOpeningBtn = event.target.closest('.bt_removeOpening');
+    if (removeOpeningBtn) {
+      const row = removeOpeningBtn.closest('.ouverture');
+      if (row) {
+        row.remove();
+      }
+      return;
+    }
+
+    const selectOpeningBtn = event.target.closest('.listCmdOpening');
+    if (selectOpeningBtn) {
+      const row = selectOpeningBtn.closest('.ouverture');
+      const cmdInput = row ? row.querySelector('.expressionAttr[data-l1key=cmd]') : null;
+      jeedom.cmd.getSelectModal({ cmd: { type: 'info', subType: 'binary' } }, (result) => {
+        if (cmdInput) {
+          cmdInput.value = result.human;
+        }
+      });
+    }
+  });
+
+  // Rechargement des options si la commande d'action est saisie ou collée manuellement
+  container.addEventListener('change', (event) => {
+    const cmdInput = event.target.closest('.expressionAttr[data-l1key="cmd"].cmdAction');
+    if (!cmdInput) {
+      return;
+    }
+    const type = cmdInput.getAttribute('data-type');
+    const row = type ? cmdInput.closest('.' + type) : null;
+    if (row) {
+      reloadActionOptions(row, cmdInput.value);
     }
   });
 })();
@@ -234,7 +305,7 @@ function addAction(_action, _type) {
   row.className = _type;
   row.innerHTML =
     '<div class="form-group">' +
-      '<label class="col-sm-1 control-label">{{Action}}</label>' +
+      '<label class="col-sm-1 control-label"><i class="fas fa-arrows-alt-v bt_sortable cursor" title="{{Déplacer}}" style="margin-right:6px;"></i>{{Action}}</label>' +
       '<div class="col-sm-3">' +
         '<div class="input-group">' +
           '<span class="input-group-btn">' +
@@ -265,6 +336,42 @@ function addAction(_action, _type) {
   }
 }
 
+// Ajout d'un capteur d'ouverture
+function addOpening(_opening) {
+  if (!isset(_opening)) {
+    _opening = {};
+  }
+
+  const container = document.getElementById('div_ouvertures');
+  if (!container) {
+    return;
+  }
+
+  const row = document.createElement('div');
+  row.className = 'ouverture';
+  row.innerHTML =
+    '<div class="form-group">' +
+      '<label class="col-sm-2 control-label">{{Ouverture}}</label>' +
+      '<div class="col-sm-4">' +
+        '<div class="input-group">' +
+          '<span class="input-group-btn">' +
+            '<a class="btn btn-default bt_removeOpening roundedLeft"><i class="fas fa-minus-circle"></i></a>' +
+          '</span>' +
+          '<input class="expressionAttr form-control" data-l1key="cmd" />' +
+          '<span class="input-group-btn">' +
+            '<a class="btn btn-default listCmdOpening roundedRight"><i class="fas fa-list-alt"></i></a>' +
+          '</span>' +
+        '</div>' +
+      '</div>' +
+      '<div class="col-sm-3">' +
+        '<label class="checkbox-inline"><input type="checkbox" class="expressionAttr" data-l1key="invert" />{{Inverser (0 = ouvert)}}</label>' +
+      '</div>' +
+    '</div>';
+
+  container.appendChild(row);
+  row.setJeeValues(_opening, '.expressionAttr');
+}
+
 function saveEqLogic(_eqLogic) {
   if (!isset(_eqLogic.configuration)) {
     _eqLogic.configuration = {};
@@ -275,6 +382,10 @@ function saveEqLogic(_eqLogic) {
       .querySelectorAll('#div_' + group + ' .' + group)
       .getJeeValues('.expressionAttr');
   });
+
+  _eqLogic.configuration.ouvertures_conf = document
+    .querySelectorAll('#div_ouvertures .ouverture')
+    .getJeeValues('.expressionAttr');
 
   return _eqLogic;
 }
@@ -292,4 +403,15 @@ function printEqLogic(_eqLogic) {
       });
     }
   });
+
+  const openingsContainer = document.getElementById('div_ouvertures');
+  if (openingsContainer) {
+    openingsContainer.innerHTML = '';
+  }
+  const openings = isset(_eqLogic.configuration) ? _eqLogic.configuration.ouvertures_conf : null;
+  if (Array.isArray(openings)) {
+    openings.forEach((opening) => {
+      addOpening(opening);
+    });
+  }
 }

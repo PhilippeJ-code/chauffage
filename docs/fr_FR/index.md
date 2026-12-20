@@ -6,23 +6,32 @@ Ce plugin permet de piloter un équipement de chauffage en mode **ON/OFF** à pa
 
 ### Onglet Consignes
 - **Consigne min / max (°C)** : bornes autorisées pour le réglage de la consigne.
-- **Actions au passage en On / Off** : commandes exécutées lors de l'activation ou de la désactivation du chauffage.
+- **Pas de consigne (°C)** : incrément des boutons `+` et `-` du widget (`0.5` par défaut).
+- **Actions au passage en On / Off** : commandes exécutées lors de l'activation ou de la désactivation du chauffage (réordonnables par glisser-déposer).
 
 ### Onglet Chauffage
 - **Température intérieure** : commande info numérique (ou formule combinant plusieurs sondes) utilisée pour la régulation.
-- **Température extérieure** *(optionnel)* : commande info numérique utilisée pour afficher la température extérieure et ajuster l'anticipation.
+- **Température extérieure** *(optionnel)* : commande info numérique écoutée en temps réel, utilisée pour l'affichage et l'anticipation.
 - **Hystérésis min / max (°C)** :
   - la chauffe démarre lorsque `Température <= Consigne - Hystérésis min` ;
   - la chauffe s'arrête lorsque `Température >= Consigne + Hystérésis max`.
 - **Nombre de répétitions** : nombre de renvois supplémentaires des commandes de démarrage/arrêt (1 fois par minute) afin de pallier une éventuelle perte de transmission.
-- **Température minimum (°C)** et **Secondes par degré** : paramètres utilisés pour calculer l'anticipation de la chauffe avant le prochain passage en `On` programmé dans le plugin **Agenda (Calendar)**.
-- **Actions démarrage / arrêt chauffage** : commandes exécutées lorsque le mode passe en `Chauffe` ou `Stoppé`.
+- **Délai max sonde muette (min)** : coupe la chauffe par sécurité et génère une alerte dans le centre de messages Jeedom si la sonde intérieure ne répond plus au-delà de ce délai (`0` = désactivé).
+- **Durée min de chauffe / d'arrêt (min)** : protection anti-court-cycle évitant les bascules trop rapprochées par hystérésis (`0` = désactivé). Les arrêts de sécurité (Off, sonde muette, ouverture, désactivation) restent toujours immédiats.
+- **Température minimum (°C)**, **Secondes par degré** et **Apprentissage automatique** : paramètres utilisés pour anticiper la chauffe avant le prochain passage en `On` programmé dans le plugin **Agenda (Calendar)**. L'apprentissage automatique ajuste progressivement `Secondes par degré` par moyenne glissante lors des montées en température >= 3 °C.
+- **Actions démarrage / arrêt chauffage** : commandes exécutées lorsque le mode passe en `Chauffe` ou `Stoppé` (réordonnables par glisser-déposer).
+
+### Onglet Ouvertures
+- **Délai avant coupure (min)** : temps d'ouverture continue avant de suspendre la chauffe (`0` = immédiat).
+- **Délai avant reprise (min)** : temps après fermeture de toutes les ouvertures avant de relancer la régulation (`0` = immédiat).
+- **Capteurs d'ouverture** : liste des commandes binaires à surveiller, avec option d'inversion (`0 = ouvert`) par capteur.
 
 ## Commandes créées
 
-- **Consigne** *(info/numérique)* et **Thermostat** *(action/slider)*
-- **Statut** *(info/autre : `On` / `Off`)*, **Statut On** et **Statut Off** *(action/défaut)*
-- **Température** et **Température extérieure** *(info/numérique)*
-- **Mode** *(info/autre : `Chauffe` / `Stoppé`)*
-- **Etat on suivant** *(info/autre)* : heure prévue de la prochaine chauffe
-- **Secondes par degré** *(info/numérique)* : vitesse de chauffe mesurée lors d'une montée >= 3 °C
+- **Consigne** *(info/numérique — `THERMOSTAT_SETPOINT`)* et **Thermostat** *(action/slider — `THERMOSTAT_SET_SETPOINT`)*
+- **Statut** *(info/autre : `On` / `Off` — `THERMOSTAT_MODE`)*, **Statut On** et **Statut Off** *(action/défaut — `THERMOSTAT_SET_MODE`)*
+- **Température** *(info/numérique — `THERMOSTAT_TEMPERATURE`)* et **Température extérieure** *(info/numérique — `THERMOSTAT_TEMPERATURE_OUTSIDE`)*
+- **Mode** *(info/autre : `Chauffe` / `Stoppé` — `THERMOSTAT_STATE_NAME`)*
+- **Etat on suivant** *(info/autre)* : heure (et jour si différent d'aujourd'hui) de la prochaine chauffe
+- **Secondes par degré** *(info/numérique, `s/°C`)* : vitesse de chauffe mesurée lors d'une montée >= 3 °C
+- **Temps de chauffe du jour** *(info/numérique, `min`)* : durée cumulée de chauffe sur la journée en cours
