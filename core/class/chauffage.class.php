@@ -174,6 +174,120 @@ class chauffage extends eqLogic
     }
 
     /**
+     * Résumé santé affiché dans la page globale Jeedom (Analyse > Santé).
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public static function health(): array
+    {
+        $return = array();
+        $eqLogics = chauffage::byType('chauffage');
+
+        $totalCount = count($eqLogics);
+        $enabledCount = 0;
+        $heatingCount = 0;
+        $totalListeners = 0;
+        $muteZones = array();
+        $missingSensorZones = array();
+        $missingListenerZones = array();
+        $pausedZones = array();
+        $usesAnticipation = false;
+
+        foreach ($eqLogics as $eqLogic) {
+            $info = $eqLogic->getHealthInfo();
+            $plainName = $eqLogic->getHumanName(false);
+
+            if (!$info['isEnable']) {
+                continue;
+            }
+            $enabledCount++;
+            $totalListeners += (int) $info['listenersCount'];
+
+            if ($info['mode'] === self::MODE_CHAUFFE) {
+                $heatingCount++;
+            }
+            if (trim((string) $eqLogic->getConfiguration('temperature_interieure', '')) === '') {
+                $missingSensorZones[] = $plainName;
+            } elseif ($info['sensorMute']) {
+                $muteZones[] = $plainName;
+            }
+            if ((int) $info['listenersCount'] === 0) {
+                $missingListenerZones[] = $plainName;
+            }
+            if ($info['windowPause']) {
+                $pausedZones[] = $plainName;
+            }
+            if ($info['secondesParDegre'] > 0) {
+                $usesAnticipation = true;
+            }
+        }
+
+        // 1. Équipements actifs et en chauffe
+        $return[] = array(
+            'test' => __('Équipements actifs', __FILE__),
+            'result' => $enabledCount . ' / ' . $totalCount . ' (' . $heatingCount . ' ' . __('en chauffe', __FILE__) . ')',
+            'advice' => '',
+            'state' => true,
+        );
+
+        // 2. Sondes de température intérieure
+        $sensorIssues = array();
+        if (!empty($muteZones)) {
+            $sensorIssues[] = __('Muette(s) : ', __FILE__) . implode(', ', $muteZones);
+        }
+        if (!empty($missingSensorZones)) {
+            $sensorIssues[] = __('Non configurée(s) : ', __FILE__) . implode(', ', $missingSensorZones);
+        }
+        $sensorsOk = empty($sensorIssues);
+        $return[] = array(
+            'test' => __('Sondes intérieures', __FILE__),
+            'result' => $sensorsOk ? __('OK', __FILE__) : implode(' | ', $sensorIssues),
+            'advice' => $sensorsOk ? '' : __('Vérifiez la configuration et la pile des sondes de température intérieure concernées.', __FILE__),
+            'state' => $sensorsOk,
+        );
+
+        // 3. Listeners actifs
+        $listenersOk = empty($missingListenerZones);
+        $return[] = array(
+            'test' => __('Listeners actifs', __FILE__),
+            'result' => $listenersOk
+                ? __('OK', __FILE__) . ' (' . $totalListeners . ')'
+                : __('Manquant(s) : ', __FILE__) . implode(', ', $missingListenerZones),
+            'advice' => $listenersOk ? '' : __('Sauvegardez de nouveau les équipements concernés pour recréer leurs listeners.', __FILE__),
+            'state' => $listenersOk,
+        );
+
+        // 4. Pauses ouvertures
+        $return[] = array(
+            'test' => __('Pauses ouvertures', __FILE__),
+            'result' => empty($pausedZones)
+                ? __('Aucune', __FILE__)
+                : count($pausedZones) . ' (' . implode(', ', $pausedZones) . ')',
+            'advice' => '',
+            'state' => true,
+        );
+
+        // 5. Plugin Agenda (si l'anticipation calendrier est utilisée)
+        if ($usesAnticipation) {
+            $calendarOk = false;
+            try {
+                $calendarPlugin = plugin::byId('calendar');
+                $calendarOk = is_object($calendarPlugin) && (int) $calendarPlugin->isActive() === 1;
+            } catch (Exception $e) {
+                $calendarOk = false;
+            }
+            $return[] = array(
+                'test' => __('Plugin Agenda (anticipation)', __FILE__),
+                'result' => $calendarOk ? __('Actif', __FILE__) : __('Inactif', __FILE__),
+                'advice' => $calendarOk ? '' : __('Installez et activez le plugin Agenda (calendar) pour utiliser l\'anticipation de chauffe.', __FILE__),
+                'state' => $calendarOk,
+            );
+        }
+
+        return $return;
+    }
+
+    /**
      * Évalue la température extérieure si elle est configurée et numérique,
      * sinon retourne null.
      */
