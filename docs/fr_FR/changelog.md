@@ -1,6 +1,9 @@
 # Changelog Chauffage
 
 ## Évolutions fonctionnelles & finitions
+- Ajout de la page **Santé** (`desktop/modal/health.php`) accessible depuis la gestion du plugin.
+- Ajout des commandes binaires dédiées **Ouverture active** (`openingState`, `OPENING`) et **Alerte sonde muette** (`sensorAlert`, `GENERIC_INFO`).
+- Affichage en temps réel sur le widget des états spéciaux (*Sonde muette*, *Ouverture*, *Anti-court-cycle*) et du **temps de chauffe du jour** (désactivable par équipement).
 - Ajout de la sécurité **sonde muette** (coupure automatique + message d'alerte Jeedom).
 - Ajout de la **détection d'ouvertures** (fenêtres/portes) avec délais configurables avant coupure et avant reprise.
 - Ajout de la protection **anti-court-cycle** (durées minimales de chauffe et d'arrêt).

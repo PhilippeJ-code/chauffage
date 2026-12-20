@@ -38,6 +38,10 @@
         </div>
 
         <span id="idNextOnDate#uid#"></span>
+        <div class="classHeatingTime#uid# history cursor" data-cmd_id="#idHeatingTime#">
+          <span id="idHeatingTime#uid#"></span>
+        </div>
+        <span id="idSpecialAlert#uid#" class="classSpecialAlert#uid#"></span>
         <span class="classLibelleTuile#uid#">Chauffage</span>
       </div>
     </div>
@@ -183,11 +187,48 @@
 
   #idNextOnDate#uid# {
     position: absolute;
-    width: 96%;
+    right: 6px;
+    width: 48%;
     text-align: right;
-    font-size: 14px;
+    font-size: 13px;
     color: #808080;
-    top: 30px;
+    top: 32px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .classHeatingTime#uid# {
+    position: absolute;
+    right: 6px;
+    width: 48%;
+    text-align: right;
+    font-size: 12px;
+    color: #808080;
+    top: 56px;
+  }
+
+  .classSpecialAlert#uid# {
+    position: absolute;
+    right: 6px;
+    width: 48%;
+    text-align: right;
+    font-size: 12px;
+    font-weight: bold;
+    top: 82px;
+    display: none;
+  }
+
+  .classSpecialAlert#uid#.alert-sensor {
+    color: #d9534f;
+  }
+
+  .classSpecialAlert#uid#.alert-opening {
+    color: #f0ad4e;
+  }
+
+  .classSpecialAlert#uid#.alert-shortcycle {
+    color: #808080;
   }
 
   /* Ajustements spécifiques version mobile */
@@ -215,6 +256,10 @@
   (() => {
     let currentConsigne = NaN;
     let consigneDebounceTimer = null;
+    let isSensorAlert = ('#sensorAlert#' === '1');
+    let isOpeningActive = ('#openingState#' === '1');
+    const shortCycleWait = '#shortCycleWait#';
+    const showHeatingTime = ('#showHeatingTime#' === '1');
 
     const formatTemp = (value, emptyFallback) => {
       if (value === '' || value === null || value === undefined) {
@@ -225,6 +270,53 @@
         return emptyFallback;
       }
       return (Math.round(num * 10) / 10) + '°';
+    };
+
+    const formatDuration = (minutesVal) => {
+      const total = parseInt(minutesVal, 10);
+      if (Number.isNaN(total) || total <= 0) {
+        return '0 min';
+      }
+      const h = Math.floor(total / 60);
+      const m = total % 60;
+      if (h > 0) {
+        return h + 'h' + (m < 10 ? '0' + m : m);
+      }
+      return m + ' min';
+    };
+
+    const setIconLabel = (el, iconClass, text) => {
+      el.textContent = '';
+      const icon = document.createElement('i');
+      icon.className = iconClass;
+      icon.style.marginRight = '4px';
+      el.appendChild(icon);
+      el.appendChild(document.createTextNode(text));
+    };
+
+    // Affichage des états spéciaux (priorité : sonde muette > ouverture > anti-court-cycle)
+    const renderSpecialAlert = () => {
+      const el = document.getElementById('idSpecialAlert#uid#');
+      if (!el) {
+        return;
+      }
+      el.classList.remove('alert-sensor', 'alert-opening', 'alert-shortcycle');
+      if (isSensorAlert) {
+        el.classList.add('alert-sensor');
+        setIconLabel(el, 'fas fa-exclamation-triangle', 'Sonde muette');
+        el.style.display = 'block';
+      } else if (isOpeningActive) {
+        el.classList.add('alert-opening');
+        setIconLabel(el, 'fas fa-door-open', 'Ouverture');
+        el.style.display = 'block';
+      } else if (shortCycleWait !== '') {
+        el.classList.add('alert-shortcycle');
+        setIconLabel(el, 'fas fa-hourglass-half', 'Anti-court-cycle');
+        el.style.display = 'block';
+      } else {
+        el.textContent = '';
+        el.style.display = 'none';
+      }
     };
 
     // Statut
@@ -311,7 +403,6 @@
     };
 
     const updateConsigne = (_options) => {
-      // Ignore les mises à jour serveur pendant qu'un clic utilisateur est en cours de debounce
       if (consigneDebounceTimer !== null) {
         return;
       }
@@ -337,6 +428,38 @@
       jeedom.cmd.addUpdateFunction('#idNextOnDate#', updateNextOnDate);
     }
     updateNextOnDate({ display_value: '#nextOnDate#' });
+
+    // Temps de chauffe du jour
+    const updateHeatingTime = (_options) => {
+      const el = document.getElementById('idHeatingTime#uid#');
+      if (!el) {
+        return;
+      }
+      if (!showHeatingTime) {
+        el.textContent = '';
+        return;
+      }
+      setIconLabel(el, 'fas fa-clock', formatDuration(_options.display_value));
+    };
+    if ('#idHeatingTime#' !== '') {
+      jeedom.cmd.addUpdateFunction('#idHeatingTime#', updateHeatingTime);
+    }
+    updateHeatingTime({ display_value: '#heatingTime#' });
+
+    // Alerte sonde muette & Ouverture active
+    if ('#idSensorAlert#' !== '') {
+      jeedom.cmd.addUpdateFunction('#idSensorAlert#', (_options) => {
+        isSensorAlert = (parseInt(_options.display_value, 10) === 1);
+        renderSpecialAlert();
+      });
+    }
+    if ('#idOpeningState#' !== '') {
+      jeedom.cmd.addUpdateFunction('#idOpeningState#', (_options) => {
+        isOpeningActive = (parseInt(_options.display_value, 10) === 1);
+        renderSpecialAlert();
+      });
+    }
+    renderSpecialAlert();
 
     // Moins-Plus consigne température avec debounce (400 ms)
     const minConsigne = ('#minConsigne#' === '' || Number.isNaN(parseFloat('#minConsigne#')))

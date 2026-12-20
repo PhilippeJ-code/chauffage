@@ -73,6 +73,107 @@ class chauffage extends eqLogic
     }
 
     /**
+     * Met à jour une commande binaire uniquement si sa valeur a changé.
+     */
+    private function updateBinaryCmd(string $_logicalId, int $_value): void
+    {
+        $cmd = $this->getCmd(null, $_logicalId);
+        if (!is_object($cmd)) {
+            return;
+        }
+        $normalized = ($_value !== 0) ? 1 : 0;
+        $current = $cmd->execCmd();
+        if ($current === '' || !is_numeric($current) || (int) $current !== $normalized) {
+            $cmd->event($normalized);
+        }
+    }
+
+    /**
+     * Retourne la date de collecte la plus ancienne parmi les sondes d'une expression.
+     */
+    private static function getOldestCollectDate(string $_expr): ?string
+    {
+        $cmdIds = self::extractCmdIds($_expr);
+        if (empty($cmdIds)) {
+            return null;
+        }
+        $oldestTs = null;
+        $oldestStr = null;
+        foreach ($cmdIds as $cmdId) {
+            $srcCmd = cmd::byId($cmdId);
+            if (!is_object($srcCmd)) {
+                continue;
+            }
+            $dateStr = $srcCmd->getCollectDate();
+            if (empty($dateStr)) {
+                $dateStr = $srcCmd->getValueDate();
+            }
+            if (empty($dateStr)) {
+                continue;
+            }
+            $ts = strtotime($dateStr);
+            if ($ts !== false && ($oldestTs === null || $ts < $oldestTs)) {
+                $oldestTs = $ts;
+                $oldestStr = $dateStr;
+            }
+        }
+        return $oldestStr;
+    }
+
+    /**
+     * Retourne les informations complètes de diagnostic pour la modale Santé.
+     *
+     * @return array<string, mixed>
+     */
+    public function getHealthInfo(): array
+    {
+        $statusCmd = $this->getCmd(null, 'status');
+        $modeCmd = $this->getCmd(null, 'mode');
+        $tempCmd = $this->getCmd(null, 'temperature');
+        $extTempCmd = $this->getCmd(null, 'extTemperature');
+        $consigneCmd = $this->getCmd(null, 'consigne');
+        $heatingTimeCmd = $this->getCmd(null, 'heatingTime');
+        $openingCmd = $this->getCmd(null, 'openingState');
+        $sensorAlertCmd = $this->getCmd(null, 'sensorAlert');
+
+        $listenersCount = 0;
+        foreach (array('onTemperature', 'onExternalTemperature', 'onOpening') as $fn) {
+            $listener = listener::byClassAndFunction('chauffage', $fn, array('chauffage_id' => intval($this->getId())));
+            if (is_object($listener)) {
+                $listenersCount++;
+            }
+        }
+
+        $openings = $this->getConfiguration('ouvertures_conf');
+        $hasOpenings = is_array($openings) && !empty($openings);
+
+        return array(
+            'id' => $this->getId(),
+            'name' => $this->getHumanName(true),
+            'link' => $this->getLinkToConfiguration(),
+            'isEnable' => ((int) $this->getIsEnable() === 1),
+            'status' => is_object($statusCmd) ? (string) $statusCmd->execCmd() : self::STATUS_OFF,
+            'mode' => is_object($modeCmd) ? (string) $modeCmd->execCmd() : self::MODE_STOPPE,
+            'temperature' => is_object($tempCmd) ? $tempCmd->execCmd() : '',
+            'extTemperature' => is_object($extTempCmd) ? $extTempCmd->execCmd() : '',
+            'consigne' => is_object($consigneCmd) ? $consigneCmd->execCmd() : '',
+            'sensorCollectDate' => self::getOldestCollectDate((string) $this->getConfiguration('temperature_interieure', '')),
+            'extCollectDate' => self::getOldestCollectDate((string) $this->getConfiguration('temperature_exterieure', '')),
+            'sensorMute' => ((int) $this->getCache('sensor_mute', 0) === 1) || (is_object($sensorAlertCmd) && (int) $sensorAlertCmd->execCmd() === 1),
+            'watchdogDelay' => (int) $this->getNumericConfig('delai_sonde_muette', 0),
+            'hasOpenings' => $hasOpenings,
+            'openingState' => is_object($openingCmd) && (int) $openingCmd->execCmd() === 1,
+            'windowPause' => ((int) $this->getCache('window_pause', 0) === 1),
+            'shortCycleWait' => (string) $this->getCache('short_cycle_wait', ''),
+            'heatingTime' => is_object($heatingTimeCmd) && is_numeric($heatingTimeCmd->execCmd()) ? (int) $heatingTimeCmd->execCmd() : 0,
+            'secondesParDegre' => $this->getNumericConfig('secondes_par_degre', 0),
+            'autoLearn' => ((int) $this->getConfiguration('auto_learn_spd', 0) === 1),
+            'listenersCount' => $listenersCount,
+            'retries' => (int) $this->getCache('retries', 0),
+        );
+    }
+
+    /**
      * Évalue la température extérieure si elle est configurée et numérique,
      * sinon retourne null.
      */
@@ -230,11 +331,13 @@ class chauffage extends eqLogic
                 $this->setCache('sensor_mute', 0);
                 $this->setCache('sensor_mute_alerted', 0);
             }
+            $this->updateBinaryCmd('sensorAlert', 0);
             return false;
         }
 
         $cmdIds = self::extractCmdIds((string) $this->getConfiguration('temperature_interieure', ''));
         if (empty($cmdIds)) {
+            $this->updateBinaryCmd('sensorAlert', 0);
             return false;
         }
 
@@ -263,6 +366,7 @@ class chauffage extends eqLogic
 
         if ($isMute) {
             $this->setCache('sensor_mute', 1);
+            $this->updateBinaryCmd('sensorAlert', 1);
             $this->pasDeChauffe(true);
             if ((int) $this->getCache('sensor_mute_alerted', 0) === 0) {
                 $this->setCache('sensor_mute_alerted', 1);
@@ -273,6 +377,7 @@ class chauffage extends eqLogic
             return true;
         }
 
+        $this->updateBinaryCmd('sensorAlert', 0);
         if ((int) $this->getCache('sensor_mute', 0) === 1) {
             $this->setCache('sensor_mute', 0);
             $this->setCache('sensor_mute_alerted', 0);
@@ -295,6 +400,7 @@ class chauffage extends eqLogic
                 $this->setCache('opening_since', -1);
                 $this->setCache('closing_since', -1);
             }
+            $this->updateBinaryCmd('openingState', 0);
             return false;
         }
 
@@ -314,6 +420,8 @@ class chauffage extends eqLogic
                 break;
             }
         }
+
+        $this->updateBinaryCmd('openingState', $isAnyOpen ? 1 : 0);
 
         $now = time();
         $delayStopSec = $this->getNumericConfig('ouverture_delai_arret', 0) * 60;
@@ -526,6 +634,9 @@ class chauffage extends eqLogic
             if ($stopped) {
                 $this->recordSecondsPerDegree($temperature, $this->getExternalTemperature());
             }
+        } elseif ($this->getCache('short_cycle_wait', '') !== '') {
+            $this->setCache('short_cycle_wait', '');
+            $this->refreshWidget();
         }
     }
 
@@ -547,12 +658,18 @@ class chauffage extends eqLogic
             if ($minStopMin > 0) {
                 $lastStop = (int) $this->getCache('last_chauffe_stop', 0);
                 if ($lastStop > 0 && (time() - $lastStop) < ($minStopMin * 60)) {
+                    if ($this->getCache('short_cycle_wait', '') !== 'start') {
+                        $this->setCache('short_cycle_wait', 'start');
+                        $this->refreshWidget();
+                    }
                     log::add('chauffage', 'debug', $this->getHumanName() . ' : Démarrage différé (anti-court-cycle arrêt)');
                     return false;
                 }
             }
         }
 
+        $hadWait = ($this->getCache('short_cycle_wait', '') !== '');
+        $this->setCache('short_cycle_wait', '');
         $modeCmd->event(self::MODE_CHAUFFE);
         $this->actionsChauffage();
         $this->setCache('retries', max(0, (int) $this->getNumericConfig('nombre_essais', 1)));
@@ -562,6 +679,9 @@ class chauffage extends eqLogic
         $tempCmd = $this->getCmd(null, 'temperature');
         if (is_object($tempCmd)) {
             $this->setCache('temperature', $tempCmd->execCmd());
+        }
+        if ($hadWait) {
+            $this->refreshWidget();
         }
         log::add('chauffage', 'info', $this->getHumanName() . ' : Chauffage On');
         return true;
@@ -587,16 +707,25 @@ class chauffage extends eqLogic
             if ($minRunMin > 0) {
                 $lastStart = (int) $this->getCache('last_chauffe_start', 0);
                 if ($lastStart > 0 && (time() - $lastStart) < ($minRunMin * 60)) {
+                    if ($this->getCache('short_cycle_wait', '') !== 'stop') {
+                        $this->setCache('short_cycle_wait', 'stop');
+                        $this->refreshWidget();
+                    }
                     log::add('chauffage', 'debug', $this->getHumanName() . ' : Arrêt différé (anti-court-cycle chauffe)');
                     return false;
                 }
             }
         }
 
+        $hadWait = ($this->getCache('short_cycle_wait', '') !== '');
+        $this->setCache('short_cycle_wait', '');
         $modeCmd->event(self::MODE_STOPPE);
         $this->actionsPasDeChauffage();
         $this->setCache('retries', max(0, (int) $this->getNumericConfig('nombre_essais', 1)));
         $this->setCache('last_chauffe_stop', time());
+        if ($hadWait) {
+            $this->refreshWidget();
+        }
         log::add('chauffage', 'info', $this->getHumanName() . ' : Chauffage Off');
         return true;
     }
@@ -1102,6 +1231,50 @@ class chauffage extends eqLogic
             $heatingTime->event(0);
         }
 
+        // Ouverture active
+        $openingState = $this->getCmd(null, 'openingState');
+        $isNewOpeningState = !is_object($openingState);
+        if ($isNewOpeningState) {
+            $openingState = new chauffageCmd();
+            $openingState->setName(__('Ouverture active', __FILE__));
+            $openingState->setIsVisible(1);
+            $openingState->setIsHistorized(0);
+            $openingState->setOrder(12);
+        }
+        $openingState->setEqLogic_id($this->getId());
+        $openingState->setType('info');
+        $openingState->setSubType('binary');
+        $openingState->setLogicalId('openingState');
+        if ($openingState->getGeneric_type() == '') {
+            $openingState->setGeneric_type('OPENING');
+        }
+        $openingState->save();
+        if ($isNewOpeningState || !is_numeric($openingState->execCmd())) {
+            $openingState->event(0);
+        }
+
+        // Alerte sonde muette
+        $sensorAlert = $this->getCmd(null, 'sensorAlert');
+        $isNewSensorAlert = !is_object($sensorAlert);
+        if ($isNewSensorAlert) {
+            $sensorAlert = new chauffageCmd();
+            $sensorAlert->setName(__('Alerte sonde muette', __FILE__));
+            $sensorAlert->setIsVisible(1);
+            $sensorAlert->setIsHistorized(0);
+            $sensorAlert->setOrder(13);
+        }
+        $sensorAlert->setEqLogic_id($this->getId());
+        $sensorAlert->setType('info');
+        $sensorAlert->setSubType('binary');
+        $sensorAlert->setLogicalId('sensorAlert');
+        if ($sensorAlert->getGeneric_type() == '') {
+            $sensorAlert->setGeneric_type('GENERIC_INFO');
+        }
+        $sensorAlert->save();
+        if ($isNewSensorAlert || !is_numeric($sensorAlert->execCmd())) {
+            $sensorAlert->event(0);
+        }
+
         // Coupe la chauffe par sécurité si l'équipement est désactivé
         if ($this->getIsEnable() != 1) {
             $this->pasDeChauffe(true);
@@ -1193,6 +1366,21 @@ class chauffage extends eqLogic
         $obj = $this->getCmd(null, 'nextOnDate');
         $replace['#nextOnDate#'] = is_object($obj) ? $obj->execCmd() : '';
         $replace['#idNextOnDate#'] = is_object($obj) ? $obj->getId() : '';
+
+        $obj = $this->getCmd(null, 'heatingTime');
+        $replace['#heatingTime#'] = is_object($obj) ? $obj->execCmd() : '0';
+        $replace['#idHeatingTime#'] = is_object($obj) ? $obj->getId() : '';
+        $replace['#showHeatingTime#'] = ((int) $this->getConfiguration('show_heating_time', 1) === 1) ? '1' : '0';
+
+        $obj = $this->getCmd(null, 'openingState');
+        $replace['#openingState#'] = is_object($obj) ? (int) $obj->execCmd() : 0;
+        $replace['#idOpeningState#'] = is_object($obj) ? $obj->getId() : '';
+
+        $obj = $this->getCmd(null, 'sensorAlert');
+        $replace['#sensorAlert#'] = is_object($obj) ? (int) $obj->execCmd() : 0;
+        $replace['#idSensorAlert#'] = is_object($obj) ? $obj->getId() : '';
+
+        $replace['#shortCycleWait#'] = (string) $this->getCache('short_cycle_wait', '');
 
         return $this->postToHtml($_version, template_replace($replace, getTemplate('core', 'dashboard', 'chauffage_display', 'chauffage')));
     }

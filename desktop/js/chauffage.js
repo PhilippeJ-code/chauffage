@@ -25,7 +25,9 @@ var CHAUFFAGE_SYSTEM_CMDS = [
   'mode',
   'nextOnDate',
   'secondsPerDegree',
-  'heatingTime'
+  'heatingTime',
+  'openingState',
+  'sensorAlert'
 ];
 
 var CHAUFFAGE_ACTION_GROUPS = ['csg_on', 'csg_off', 'chf_oui', 'chf_non'];
@@ -94,16 +96,31 @@ function initSortableActionLists() {
   });
 }
 
-// Délégation des événements sur le bloc eqLogic (recréé à chaque navigation SPA Jeedom)
+// Délégation des événements sur le conteneur du plugin (recréé à chaque navigation SPA Jeedom)
 (() => {
-  const container = document.querySelector('#div_pageContainer .eqLogic') || document.querySelector('.eqLogic');
-  if (!container) {
+  const rootContainer = document.querySelector('#div_pageContainer .row-overflow') || document.querySelector('.row-overflow');
+  if (!rootContainer) {
     return;
   }
 
   initSortableActionLists();
 
-  container.addEventListener('click', (event) => {
+  rootContainer.addEventListener('click', (event) => {
+    const healthBtn = event.target.closest('#bt_healthChauffage');
+    if (healthBtn) {
+      if (typeof jeeDialog !== 'undefined' && typeof jeeDialog.dialog === 'function') {
+        jeeDialog.dialog({
+          id: 'md_healthChauffage',
+          title: '{{Santé Chauffage}}',
+          contentUrl: 'index.php?v=d&plugin=chauffage&modal=health'
+        });
+      } else if (typeof $ !== 'undefined') {
+        $('#md_modal').dialog({ title: '{{Santé Chauffage}}' });
+        $('#md_modal').load('index.php?v=d&plugin=chauffage&modal=health').dialog('open');
+      }
+      return;
+    }
+
     const addBtn = event.target.closest('.addAction');
     if (addBtn) {
       addAction({}, addBtn.getAttribute('data-type'));
@@ -175,7 +192,7 @@ function initSortableActionLists() {
   });
 
   // Rechargement des options si la commande d'action est saisie ou collée manuellement
-  container.addEventListener('change', (event) => {
+  rootContainer.addEventListener('change', (event) => {
     const cmdInput = event.target.closest('.expressionAttr[data-l1key="cmd"].cmdAction');
     if (!cmdInput) {
       return;

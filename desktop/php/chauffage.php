@@ -22,6 +22,11 @@ $eqLogics = eqLogic::byType($plugin->getId());
         <br>
         <span>{{Configuration}}</span>
       </div>
+      <div class="cursor logoSecondary" id="bt_healthChauffage">
+        <i class="fas fa-medkit"></i>
+        <br>
+        <span>{{Santé}}</span>
+      </div>
     </div>
     <legend><i class="fas fa-table"></i> {{Mes équipements}}</legend>
     <input class="form-control" placeholder="{{Rechercher}}" id="in_searchEqlogic" />
@@ -98,6 +103,7 @@ $eqLogics = eqLogic::byType($plugin->getId());
               <div class="col-sm-9">
                 <label class="checkbox-inline"><input type="checkbox" class="eqLogicAttr" data-l1key="isEnable" checked />{{Activer}}</label>
                 <label class="checkbox-inline"><input type="checkbox" class="eqLogicAttr" data-l1key="isVisible" checked />{{Visible}}</label>
+                <label class="checkbox-inline"><input type="checkbox" class="eqLogicAttr" data-l1key="configuration" data-l2key="show_heating_time" checked />{{Afficher temps de chauffe sur le widget}}</label>
               </div>
             </div>
           </fieldset>

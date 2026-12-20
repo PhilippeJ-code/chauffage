@@ -34,4 +34,10 @@ Ce plugin permet de piloter un équipement de chauffage en mode **ON/OFF** à pa
 - **Mode** *(info/autre : `Chauffe` / `Stoppé` — `THERMOSTAT_STATE_NAME`)*
 - **Etat on suivant** *(info/autre)* : heure (et jour si différent d'aujourd'hui) de la prochaine chauffe
 - **Secondes par degré** *(info/numérique, `s/°C`)* : vitesse de chauffe mesurée lors d'une montée >= 3 °C
-- **Temps de chauffe du jour** *(info/numérique, `min`)* : durée cumulée de chauffe sur la journée en cours
+- **Temps de chauffe du jour** *(info/numérique, `min`)* : durée cumulée de chauffe sur la journée en cours (affichable sur le widget)
+- **Ouverture active** *(info/binaire — `OPENING`)* : passe à `1` lorsqu'au moins un capteur d'ouverture configuré est ouvert
+- **Alerte sonde muette** *(info/binaire — `GENERIC_INFO`)* : passe à `1` lorsque la sonde intérieure dépasse le délai configuré sans relevé
+
+## Page Santé
+
+Un bouton **Santé** dans la barre de gestion du plugin ouvre une vue synthétique de toutes les zones : statut/mode, températures et consigne, date du dernier relevé sonde, état des ouvertures, anti-court-cycle, temps de chauffe journalier, coefficient d'anticipation et listeners actifs.
