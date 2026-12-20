@@ -46,13 +46,14 @@ $formatDuration = static function (int $minutes): string {
       <th>{{Anti-court-cycle}}</th>
       <th>{{Chauffe du jour}}</th>
       <th>{{Anticipation}}</th>
+      <th>{{Apprentissage}}</th>
       <th>{{Listeners}}</th>
     </tr>
   </thead>
   <tbody>
     <?php
     if (empty($eqLogics)) {
-        echo '<tr><td colspan="9" class="text-center">{{Aucun équipement Chauffage configuré}}</td></tr>';
+        echo '<tr><td colspan="10" class="text-center">{{Aucun équipement Chauffage configuré}}</td></tr>';
     } else {
         foreach ($eqLogics as $eqLogic) {
             $info = $eqLogic->getHealthInfo();
@@ -109,12 +110,33 @@ $formatDuration = static function (int $minutes): string {
                 $shortCycleHtml = '<span class="label label-success">{{OK}}</span>';
             }
 
-            // Anticipation
-            $spdHtml = ($info['secondesParDegre'] > 0)
-                ? round((float) $info['secondesParDegre'], 1) . ' s/°C'
-                : '<span class="label label-default">{{Désactivée}}</span>';
+            // Anticipation (coef + inertie + modèle)
+            if ($info['secondesParDegre'] > 0) {
+                $spdHtml = '<strong>' . round((float) $info['secondesParDegre'], 1) . ' s/°C</strong>';
+                if ($info['tempsInertie'] > 0) {
+                    $spdHtml .= '<br><small>{{Inertie}} : ' . round((float) $info['tempsInertie']) . ' s</small>';
+                }
+                $spdHtml .= '<br><span class="label label-info">' . htmlspecialchars((string) $info['learnModel'], ENT_QUOTES, 'UTF-8') . '</span>';
+            } else {
+                $spdHtml = '<span class="label label-default">{{Désactivée}}</span>';
+            }
+
+            // Apprentissage (cycles + dernière mesure)
             if ($info['autoLearn']) {
-                $spdHtml .= ' <span class="label label-info">{{Auto}}</span>';
+                $learnHtml = '<span class="label label-info">{{Auto}} (' . (int) $info['learnCount'] . ' {{cycles}})</span>';
+                $last = $info['learnLastStatus'];
+                if (is_array($last) && !empty($last['date'])) {
+                    $badgeClass = !empty($last['accepted']) ? 'label-success' : 'label-warning';
+                    $reasonTxt = isset($last['reason']) ? (string) $last['reason'] : '';
+                    $learnHtml .= '<br><small>' . htmlspecialchars((string) $last['date'], ENT_QUOTES, 'UTF-8') . ' — ';
+                    $learnHtml .= '<span class="label ' . $badgeClass . '">' . htmlspecialchars($reasonTxt, ENT_QUOTES, 'UTF-8') . '</span>';
+                    if (!empty($last['spd_norm'])) {
+                        $learnHtml .= ' (' . round((float) $last['spd_norm'], 1) . ' s/°C)';
+                    }
+                    $learnHtml .= '</small>';
+                }
+            } else {
+                $learnHtml = '<span class="label label-default">{{Manuel}}</span>';
             }
 
             // Listeners
@@ -131,6 +153,7 @@ $formatDuration = static function (int $minutes): string {
             echo '<td>' . $shortCycleHtml . '</td>';
             echo '<td><span class="label label-info">' . htmlspecialchars($formatDuration((int) $info['heatingTime']), ENT_QUOTES, 'UTF-8') . '</span></td>';
             echo '<td>' . $spdHtml . '</td>';
+            echo '<td>' . $learnHtml . '</td>';
             echo '<td>' . $listenersBadge . '</td>';
             echo '</tr>';
         }

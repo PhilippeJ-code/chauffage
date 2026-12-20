@@ -1,6 +1,8 @@
 # Changelog Chauffage
 
 ## Évolutions fonctionnelles & finitions
+- Refonte complète du moteur d'**apprentissage automatique** : invalidation des cycles perturbés, températures moyennes début/fin, séparation temps mort d'inertie (`temps_inertie`), seuil de montée configurable (`learn_min_diff`) et pondéré, filtre anti-aberrations ±50 %, taux de convergence adaptatif, régression linéaire 2 paramètres sur historique glissant (20 cycles), rétroaction sur l'erreur d'arrivée calendrier, borne `anticipation_max`, suivi détaillé dans *Santé* et bouton de réinitialisation AJAX.
+- Ajout du résumé santé natif Jeedom (`chauffage::health()` dans **Analyse > Santé**).
 - Ajout de la page **Santé** (`desktop/modal/health.php`) accessible depuis la gestion du plugin.
 - Ajout des commandes binaires dédiées **Ouverture active** (`openingState`, `OPENING`) et **Alerte sonde muette** (`sensorAlert`, `GENERIC_INFO`).
 - Affichage en temps réel sur le widget des états spéciaux (*Sonde muette*, *Ouverture*, *Anti-court-cycle*) et du **temps de chauffe du jour** (désactivable par équipement).

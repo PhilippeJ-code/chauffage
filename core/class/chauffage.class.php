@@ -167,7 +167,11 @@ class chauffage extends eqLogic
             'shortCycleWait' => (string) $this->getCache('short_cycle_wait', ''),
             'heatingTime' => is_object($heatingTimeCmd) && is_numeric($heatingTimeCmd->execCmd()) ? (int) $heatingTimeCmd->execCmd() : 0,
             'secondesParDegre' => $this->getNumericConfig('secondes_par_degre', 0),
+            'tempsInertie' => $this->getNumericConfig('temps_inertie', 0),
             'autoLearn' => ((int) $this->getConfiguration('auto_learn_spd', 0) === 1),
+            'learnCount' => (int) $this->getCache('learn_count', 0),
+            'learnModel' => $this->getLearningModelLabel(),
+            'learnLastStatus' => is_array($this->getCache('learn_last_status', array())) ? $this->getCache('learn_last_status', array()) : array(),
             'listenersCount' => $listenersCount,
             'retries' => (int) $this->getCache('retries', 0),
         );
@@ -356,9 +360,176 @@ class chauffage extends eqLogic
     }
 
     /**
-     * Calcule et enregistre les secondes par degré si une mesure de chauffe était en cours,
-     * réinitialise le cache 'elapsed', et met éventuellement à jour secondes_par_degre
-     * si l'apprentissage automatique est activé.
+     * Marque le cycle d'apprentissage en cours comme perturbé (ouverture, anti-court-cycle...).
+     */
+    private function markLearningTainted(string $_reason): void
+    {
+        if ($this->getCache('elapsed', -1) != -1) {
+            $this->setCache('learning_tainted', 1);
+            $this->setCache('learning_taint_reason', $_reason);
+        }
+    }
+
+    /**
+     * Invalide immédiatement la mesure en cours et l'éventuelle rétroaction d'anticipation.
+     */
+    private function invalidateLearningCycle(string $_reason): void
+    {
+        $wasMeasuring = ($this->getCache('elapsed', -1) != -1);
+        $this->setCache('elapsed', -1);
+        $this->setCache('rise_start_ts', -1);
+        $this->setCache('learning_tainted', 0);
+        $this->setCache('learning_taint_reason', '');
+        $this->setCache('anticipation_target_ts', 0);
+        $this->setCache('anticipation_reached_ts', 0);
+
+        if ($wasMeasuring && (int) $this->getConfiguration('auto_learn_spd', 0) === 1) {
+            $this->setCache('learn_last_status', array(
+                'date' => date('d/m H:i'),
+                'accepted' => false,
+                'reason' => $_reason,
+                'spd_raw' => 0,
+                'spd_norm' => 0,
+                't_ext' => null,
+                'diff' => 0,
+                'dead_time' => null,
+            ));
+            log::add('chauffage', 'info', $this->getHumanName() . ' : Apprentissage annulé (' . $_reason . ')');
+        }
+    }
+
+    /**
+     * Réinitialise complètement l'historique d'apprentissage et le temps d'inertie.
+     */
+    public function resetLearning(): void
+    {
+        $this->setCache('learn_count', 0);
+        $this->setCache('learn_samples', array());
+        $this->setCache('learn_last_status', array());
+        $this->setCache('elapsed', -1);
+        $this->setCache('rise_start_ts', -1);
+        $this->setCache('learning_tainted', 0);
+        $this->setCache('learning_taint_reason', '');
+        $this->setCache('anticipation_target_ts', 0);
+        $this->setCache('anticipation_reached_ts', 0);
+
+        $this->setConfiguration('temps_inertie', 0);
+        $this->save(true);
+        log::add('chauffage', 'info', $this->getHumanName() . ' : Historique d\'apprentissage réinitialisé');
+    }
+
+    /**
+     * Calcule la régression linéaire (spd = a * t_ext + b) sur l'historique glissant
+     * des mesures valides si au moins 5 points couvrent >= 5 °C d'écart extérieur.
+     *
+     * @param array<int, array<string, mixed>> $_samples
+     * @return array{a: float, b: float, count: int}|null
+     */
+    private static function computeLinearRegression(array $_samples): ?array
+    {
+        $points = array();
+        foreach ($_samples as $sample) {
+            if (
+                isset($sample['t_ext'], $sample['spd_raw'])
+                && $sample['t_ext'] !== null
+                && is_numeric($sample['t_ext'])
+                && is_numeric($sample['spd_raw'])
+                && (float) $sample['spd_raw'] > 0
+            ) {
+                $points[] = array((float) $sample['t_ext'], (float) $sample['spd_raw']);
+            }
+        }
+
+        $n = count($points);
+        if ($n < 5) {
+            return null;
+        }
+
+        $xs = array_column($points, 0);
+        if ((max($xs) - min($xs)) < 5.0) {
+            return null;
+        }
+
+        $sumX = 0.0;
+        $sumY = 0.0;
+        foreach ($points as $pt) {
+            $sumX += $pt[0];
+            $sumY += $pt[1];
+        }
+        $meanX = $sumX / $n;
+        $meanY = $sumY / $n;
+
+        $sxx = 0.0;
+        $sxy = 0.0;
+        foreach ($points as $pt) {
+            $dx = $pt[0] - $meanX;
+            $sxx += $dx * $dx;
+            $sxy += $dx * ($pt[1] - $meanY);
+        }
+        if ($sxx <= 0.0) {
+            return null;
+        }
+
+        $a = $sxy / $sxx;
+        // Contrainte physique : plus il fait froid dehors, plus la montée est lente (pente <= 0)
+        if ($a > 0.0) {
+            return null;
+        }
+
+        $b = $meanY - $a * $meanX;
+        return array('a' => $a, 'b' => $b, 'count' => $n);
+    }
+
+    /**
+     * Retourne un libellé court décrivant le modèle d'anticipation actuellement actif.
+     */
+    private function getLearningModelLabel(): string
+    {
+        if ((int) $this->getConfiguration('auto_learn_spd', 0) === 1) {
+            $samples = $this->getCache('learn_samples', array());
+            if (is_array($samples)) {
+                $reg = self::computeLinearRegression($samples);
+                if ($reg !== null) {
+                    return __('Régression', __FILE__) . ' (' . $reg['count'] . ' pts)';
+                }
+            }
+        }
+        return __('Linéaire', __FILE__);
+    }
+
+    /**
+     * Estime les secondes par degré pour une température extérieure donnée :
+     * utilise la régression 2 paramètres si suffisante, sinon l'interpolation 1 paramètre.
+     */
+    private function estimateSecondsPerDegree(?float $_tempExterieure, float $_temperatureVisee): float
+    {
+        if ((int) $this->getConfiguration('auto_learn_spd', 0) === 1 && $_tempExterieure !== null) {
+            $samples = $this->getCache('learn_samples', array());
+            if (is_array($samples)) {
+                $reg = self::computeLinearRegression($samples);
+                if ($reg !== null) {
+                    $predicted = $reg['a'] * $_tempExterieure + $reg['b'];
+                    if ($predicted >= 60.0 && $predicted <= 36000.0) {
+                        return $predicted;
+                    }
+                }
+            }
+        }
+
+        $secondesParDegreConfig = $this->getNumericConfig('secondes_par_degre', 0);
+        $tempSecParDegre = $this->getNumericConfig('temp_sec_par_degre', 0);
+
+        if ($_tempExterieure !== null && $_temperatureVisee != $tempSecParDegre) {
+            $slope = (0.0 - $secondesParDegreConfig) / ($_temperatureVisee - $tempSecParDegre);
+            return max(0.0, $secondesParDegreConfig + ($_tempExterieure - $tempSecParDegre) * $slope);
+        }
+
+        return max(0.0, $secondesParDegreConfig);
+    }
+
+    /**
+     * Calcule et enregistre les secondes par degré (hors temps mort d'inertie) si une mesure
+     * de chauffe était en cours, puis met à jour l'apprentissage si activé.
      */
     private function recordSecondsPerDegree(?float $_temperature, ?float $_tempExterieure): void
     {
@@ -366,71 +537,319 @@ class chauffage extends eqLogic
         if ($elapsedStart == -1) {
             return;
         }
+        $now = microtime(true);
+        $tainted = ((int) $this->getCache('learning_tainted', 0) === 1);
+        $taintReason = (string) $this->getCache('learning_taint_reason', __('cycle perturbé', __FILE__));
+        $riseStartTs = $this->getCache('rise_start_ts', -1);
+        $riseStartTemp = $this->getCache('rise_start_temp', null);
+        $extStart = $this->getCache('ext_temperature_start', null);
+
         $this->setCache('elapsed', -1);
+        $this->setCache('rise_start_ts', -1);
+        $this->setCache('learning_tainted', 0);
+        $this->setCache('learning_taint_reason', '');
 
         if ($_temperature === null) {
             return;
         }
 
-        $elapsed = microtime(true) - (float) $elapsedStart;
         $startTemp = $this->getCache('temperature', $_temperature);
         if (!is_numeric($startTemp)) {
             return;
         }
+        $startTempFloat = (float) $startTemp;
+        $totalDiff = $_temperature - $startTempFloat;
+        $minDiff = max(0.5, $this->getNumericConfig('learn_min_diff', 1.5));
 
-        $diff = $_temperature - (float) $startTemp;
-        if ($diff >= 3 && $elapsed > 0) {
-            $secondsPerDegree = round($elapsed / $diff, 1);
-            $extLabel = ($_tempExterieure !== null) ? $_tempExterieure . '°C' : 'N/A';
+        if ($totalDiff < $minDiff) {
+            return;
+        }
+
+        // Température extérieure moyenne entre début et fin du cycle
+        $avgExtTemp = $_tempExterieure;
+        if (is_numeric($extStart) && $_tempExterieure !== null) {
+            $avgExtTemp = round(((float) $extStart + $_tempExterieure) / 2.0, 1);
+        } elseif ($avgExtTemp === null && is_numeric($extStart)) {
+            $avgExtTemp = round((float) $extStart, 1);
+        }
+
+        // Séparation temps mort d'inertie vs pente de montée effective
+        $deadTime = null;
+        $effectiveElapsed = $now - (float) $elapsedStart;
+        $effectiveDiff = $totalDiff;
+
+        if (
+            $riseStartTs != -1
+            && is_numeric($riseStartTemp)
+            && ($_temperature - (float) $riseStartTemp) >= (0.8 * $minDiff)
+            && ($now - (float) $riseStartTs) > 0
+        ) {
+            $deadTime = max(0.0, (float) $riseStartTs - (float) $elapsedStart);
+            $effectiveElapsed = $now - (float) $riseStartTs;
+            $effectiveDiff = $_temperature - (float) $riseStartTemp;
+        }
+
+        if ($effectiveElapsed <= 0 || $effectiveDiff <= 0) {
+            return;
+        }
+
+        $secondsPerDegree = round($effectiveElapsed / $effectiveDiff, 1);
+        $extLabel = ($avgExtTemp !== null) ? $avgExtTemp . '°C' : 'N/A';
+        $deadLabel = ($deadTime !== null) ? ' - Inertie : ' . round($deadTime) . ' s' : '';
+
+        if ($tainted) {
+            if ((int) $this->getConfiguration('auto_learn_spd', 0) === 1) {
+                $this->setCache('learn_last_status', array(
+                    'date' => date('d/m H:i'),
+                    'accepted' => false,
+                    'reason' => __('Cycle perturbé : ', __FILE__) . $taintReason,
+                    'spd_raw' => $secondsPerDegree,
+                    'spd_norm' => $secondsPerDegree,
+                    't_ext' => $avgExtTemp,
+                    'diff' => round($totalDiff, 2),
+                    'dead_time' => ($deadTime !== null) ? round($deadTime) : null,
+                ));
+            }
             log::add(
                 'chauffage',
                 'info',
-                $this->getHumanName() . ' : Mesure T° Ext. : ' . $extLabel . ' - Secondes par degré : ' . $secondsPerDegree
+                $this->getHumanName() . ' : Mesure ignorée (' . $taintReason . ') - ' . $secondsPerDegree . ' s/°C'
             );
-            $spdCmd = $this->getCmd(null, 'secondsPerDegree');
-            if (is_object($spdCmd)) {
-                $spdCmd->event($secondsPerDegree);
-            }
+            return;
+        }
 
-            if ((int) $this->getConfiguration('auto_learn_spd', 0) === 1) {
-                $this->autoLearnSecondsPerDegree($secondsPerDegree, $_temperature, $_tempExterieure);
-            }
+        log::add(
+            'chauffage',
+            'info',
+            $this->getHumanName() . ' : Mesure T° Ext. moy. : ' . $extLabel . ' - Secondes par degré : ' . $secondsPerDegree . $deadLabel
+        );
+        $spdCmd = $this->getCmd(null, 'secondsPerDegree');
+        if (is_object($spdCmd)) {
+            $spdCmd->event($secondsPerDegree);
+        }
+
+        if ((int) $this->getConfiguration('auto_learn_spd', 0) === 1) {
+            $avgIntTemp = ($startTempFloat + $_temperature) / 2.0;
+            $this->autoLearnSecondsPerDegree($secondsPerDegree, $avgIntTemp, $avgExtTemp, $totalDiff, $deadTime);
         }
     }
 
     /**
-     * Ajuste progressivement secondes_par_degre par moyenne exponentielle pondérée
-     * en ramenant la mesure à la température extérieure de référence si disponible.
+     * Ajuste progressivement secondes_par_degre et temps_inertie avec :
+     * - normalisation par T° int./ext. moyennes
+     * - filtrage anti-aberrations (±50% après 3 cycles)
+     * - taux d'apprentissage adaptatif pondéré par l'amplitude de montée
+     * - stockage dans l'historique glissant des 20 dernières mesures
      */
-    private function autoLearnSecondsPerDegree(float $_measuredSpd, float $_endTemp, ?float $_tempExterieure): void
-    {
+    private function autoLearnSecondsPerDegree(
+        float $_measuredSpd,
+        float $_avgIntTemp,
+        ?float $_avgExtTemp,
+        float $_totalDiff,
+        ?float $_deadTime
+    ): void {
         $referenceSpd = $_measuredSpd;
         $tempRef = $this->getNumericConfig('temp_sec_par_degre', 0);
 
-        if ($_tempExterieure !== null && $_endTemp > $_tempExterieure && $_endTemp > $tempRef) {
-            $ratio = ($_endTemp - $tempRef) / ($_endTemp - $_tempExterieure);
+        if ($_avgExtTemp !== null && $_avgIntTemp > $_avgExtTemp && $_avgIntTemp > $tempRef) {
+            $ratio = ($_avgIntTemp - $tempRef) / ($_avgIntTemp - $_avgExtTemp);
             if ($ratio > 0.2 && $ratio < 5.0) {
                 $referenceSpd = $_measuredSpd * $ratio;
             }
         }
 
-        // Rejet des mesures aberrantes (hors plage 60 s/°C .. 36000 s/°C)
-        if ($referenceSpd < 60 || $referenceSpd > 36000) {
+        // Rejet des mesures hors plage absolue (60 s/°C .. 36000 s/°C)
+        if ($referenceSpd < 60.0 || $referenceSpd > 36000.0) {
+            $this->setCache('learn_last_status', array(
+                'date' => date('d/m H:i'),
+                'accepted' => false,
+                'reason' => __('Hors plage (60..36000 s/°C)', __FILE__),
+                'spd_raw' => $_measuredSpd,
+                'spd_norm' => round($referenceSpd, 1),
+                't_ext' => $_avgExtTemp,
+                'diff' => round($_totalDiff, 2),
+                'dead_time' => ($_deadTime !== null) ? round($_deadTime) : null,
+            ));
+            log::add('chauffage', 'info', $this->getHumanName() . ' : Apprentissage rejeté (hors plage : ' . round($referenceSpd, 1) . ' s/°C)');
+            return;
+        }
+
+        $learnCount = (int) $this->getCache('learn_count', 0);
+        $currentSpd = $this->getNumericConfig('secondes_par_degre', 0);
+
+        // Filtre anti-aberrations relatif (±50% une fois 3 cycles validés)
+        if ($learnCount >= 3 && $currentSpd > 0) {
+            $relDev = abs($referenceSpd - $currentSpd) / $currentSpd;
+            if ($relDev > 0.5) {
+                $this->setCache('learn_last_status', array(
+                    'date' => date('d/m H:i'),
+                    'accepted' => false,
+                    'reason' => __('Écart > 50% (aberrant)', __FILE__),
+                    'spd_raw' => $_measuredSpd,
+                    'spd_norm' => round($referenceSpd, 1),
+                    't_ext' => $_avgExtTemp,
+                    'diff' => round($_totalDiff, 2),
+                    'dead_time' => ($_deadTime !== null) ? round($_deadTime) : null,
+                ));
+                log::add(
+                    'chauffage',
+                    'info',
+                    $this->getHumanName() . ' : Apprentissage rejeté (écart > 50% : ' . round($referenceSpd, 1) . ' vs ' . $currentSpd . ' s/°C)'
+                );
+                return;
+            }
+        }
+
+        // Taux d'apprentissage adaptatif pondéré selon l'amplitude de montée
+        $diffFactor = min(1.0, max(0.5, $_totalDiff / 3.0));
+        if ($learnCount === 0 || $currentSpd <= 0) {
+            $alpha = 1.0;
+        } elseif ($learnCount < 8) {
+            $alpha = (1.0 / ($learnCount + 1)) * $diffFactor;
+        } else {
+            $alpha = 0.12 * $diffFactor;
+        }
+
+        $updatedSpd = round($currentSpd * (1.0 - $alpha) + $referenceSpd * $alpha);
+        $this->setConfiguration('secondes_par_degre', $updatedSpd);
+
+        // Apprentissage du temps mort d'inertie si mesuré et cohérent (<= 1 h)
+        if ($_deadTime !== null && $_deadTime >= 0.0 && $_deadTime <= 3600.0) {
+            $currentDead = $this->getNumericConfig('temps_inertie', 0);
+            $updatedDead = ($learnCount === 0 || $currentDead <= 0)
+                ? round($_deadTime)
+                : round($currentDead * (1.0 - $alpha) + $_deadTime * $alpha);
+            $this->setConfiguration('temps_inertie', $updatedDead);
+        }
+
+        $this->save(true);
+
+        // Historique glissant (20 derniers cycles) pour la régression linéaire 2 paramètres
+        $samples = $this->getCache('learn_samples', array());
+        if (!is_array($samples)) {
+            $samples = array();
+        }
+        $samples[] = array(
+            'ts' => time(),
+            't_ext' => $_avgExtTemp,
+            'spd_raw' => $_measuredSpd,
+            'spd_norm' => round($referenceSpd, 1),
+            'diff' => round($_totalDiff, 2),
+            'dead_time' => ($_deadTime !== null) ? round($_deadTime) : null,
+        );
+        if (count($samples) > 20) {
+            $samples = array_slice($samples, -20);
+        }
+
+        $learnCount++;
+        $this->setCache('learn_samples', $samples);
+        $this->setCache('learn_count', $learnCount);
+        $this->setCache('learn_last_status', array(
+            'date' => date('d/m H:i'),
+            'accepted' => true,
+            'reason' => __('Acceptée', __FILE__),
+            'spd_raw' => $_measuredSpd,
+            'spd_norm' => round($referenceSpd, 1),
+            't_ext' => $_avgExtTemp,
+            'diff' => round($_totalDiff, 2),
+            'dead_time' => ($_deadTime !== null) ? round($_deadTime) : null,
+        ));
+
+        log::add(
+            'chauffage',
+            'info',
+            $this->getHumanName() . ' : Apprentissage auto (#' . $learnCount . ', poids ' . round($alpha, 2) . ') : ' . $currentSpd . ' -> ' . $updatedSpd . ' s/°C'
+        );
+    }
+
+    /**
+     * Boucle de rétroaction sur l'erreur d'arrivée d'une anticipation calendrier :
+     * corrige doucement secondes_par_degre si la température visée est atteinte trop tôt ou trop tard.
+     */
+    private function checkAnticipationFeedback(): void
+    {
+        $targetTs = (int) $this->getCache('anticipation_target_ts', 0);
+        if ($targetTs <= 0) {
+            return;
+        }
+
+        $targetTemp = $this->getCache('anticipation_target_temp', null);
+        $tempCmd = $this->getCmd(null, 'temperature');
+        $rawTemp = is_object($tempCmd) ? $tempCmd->execCmd() : '';
+        $now = time();
+
+        if (!is_numeric($targetTemp) || !is_numeric($rawTemp)) {
+            if ($now >= $targetTs) {
+                $this->setCache('anticipation_target_ts', 0);
+            }
+            return;
+        }
+
+        $currentTemp = (float) $rawTemp;
+        $targetTempFloat = (float) $targetTemp;
+        $reachedTs = (int) $this->getCache('anticipation_reached_ts', 0);
+
+        // Enregistre l'instant où la température visée est atteinte avant l'heure cible
+        if ($reachedTs === 0 && $currentTemp >= ($targetTempFloat - 0.1)) {
+            $reachedTs = $now;
+            $this->setCache('anticipation_reached_ts', $reachedTs);
+        }
+
+        if ($now < $targetTs) {
+            return;
+        }
+
+        // L'heure cible est atteinte : évaluation et réinitialisation
+        $initialDiff = (float) $this->getCache('anticipation_initial_diff', 1.0);
+        $tainted = ((int) $this->getCache('learning_tainted', 0) === 1);
+        $this->setCache('anticipation_target_ts', 0);
+        $this->setCache('anticipation_reached_ts', 0);
+
+        if ((int) $this->getConfiguration('auto_learn_spd', 0) !== 1 || $tainted) {
             return;
         }
 
         $currentSpd = $this->getNumericConfig('secondes_par_degre', 0);
-        $updatedSpd = ($currentSpd > 0)
-            ? round($currentSpd * 0.7 + $referenceSpd * 0.3)
-            : round($referenceSpd);
+        if ($currentSpd <= 0) {
+            return;
+        }
 
-        $this->setConfiguration('secondes_par_degre', $updatedSpd);
-        $this->save(true);
-        log::add(
-            'chauffage',
-            'info',
-            $this->getHumanName() . ' : Apprentissage automatique secondes par degré : ' . $currentSpd . ' -> ' . $updatedSpd
-        );
+        $deltaSpd = 0.0;
+        $feedbackLabel = '';
+
+        if ($reachedTs > 0 && ($targetTs - $reachedTs) >= 300) {
+            // Arrivé >= 5 minutes trop tôt : diminuer doucement (plafonné à -15%)
+            $earlySec = $targetTs - $reachedTs;
+            $deltaSpd = -min(0.15 * $currentSpd, ($earlySec / max(1.0, $initialDiff)) * 0.25);
+            $feedbackLabel = __('Arrivée trop tôt', __FILE__) . ' (' . round($earlySec / 60) . ' min)';
+        } elseif ($reachedTs === 0 && $currentTemp < ($targetTempFloat - 0.3)) {
+            // Encore sous la cible à l'heure prévue : augmenter doucement (plafonné à +15%)
+            $missingDeg = $targetTempFloat - $currentTemp;
+            $ratio = $missingDeg / max(0.5, $initialDiff);
+            $deltaSpd = min(0.15 * $currentSpd, $currentSpd * $ratio * 0.25);
+            $feedbackLabel = __('Arrivée trop tard', __FILE__) . ' (-' . round($missingDeg, 1) . ' °C)';
+        }
+
+        if (abs($deltaSpd) >= 10.0) {
+            $updatedSpd = round(max(60.0, min(36000.0, $currentSpd + $deltaSpd)));
+            $this->setConfiguration('secondes_par_degre', $updatedSpd);
+            $this->save(true);
+            $this->setCache('learn_last_status', array(
+                'date' => date('d/m H:i'),
+                'accepted' => true,
+                'reason' => __('Rétroaction : ', __FILE__) . $feedbackLabel,
+                'spd_raw' => $updatedSpd,
+                'spd_norm' => $updatedSpd,
+                't_ext' => $this->getExternalTemperature(),
+                'diff' => round($initialDiff, 2),
+                'dead_time' => null,
+            ));
+            log::add(
+                'chauffage',
+                'info',
+                $this->getHumanName() . ' : Rétroaction anticipation (' . $feedbackLabel . ') : ' . $currentSpd . ' -> ' . $updatedSpd . ' s/°C'
+            );
+        }
     }
 
     /**
@@ -481,6 +900,7 @@ class chauffage extends eqLogic
         if ($isMute) {
             $this->setCache('sensor_mute', 1);
             $this->updateBinaryCmd('sensorAlert', 1);
+            $this->invalidateLearningCycle(__('sonde muette', __FILE__));
             $this->pasDeChauffe(true);
             if ((int) $this->getCache('sensor_mute_alerted', 0) === 0) {
                 $this->setCache('sensor_mute_alerted', 1);
@@ -543,6 +963,7 @@ class chauffage extends eqLogic
         $wasPaused = ((int) $this->getCache('window_pause', 0) === 1);
 
         if ($isAnyOpen) {
+            $this->markLearningTainted(__('ouverture détectée', __FILE__));
             $this->setCache('closing_since', -1);
             $openingSince = (int) $this->getCache('opening_since', -1);
             if ($openingSince <= 0) {
@@ -552,6 +973,7 @@ class chauffage extends eqLogic
 
             if (!$wasPaused && ($now - $openingSince) >= $delayStopSec) {
                 $this->setCache('window_pause', 1);
+                $this->invalidateLearningCycle(__('pause ouverture', __FILE__));
                 log::add('chauffage', 'info', $this->getHumanName() . ' : Pause chauffage (ouverture détectée)');
                 $this->pasDeChauffe(true);
                 return true;
@@ -639,6 +1061,8 @@ class chauffage extends eqLogic
         }
 
         $this->recordSecondsPerDegree($temperature, $this->getExternalTemperature());
+        $this->setCache('anticipation_target_ts', 0);
+        $this->setCache('anticipation_reached_ts', 0);
 
         $statusCmd = $this->getCmd(null, 'status');
         if (is_object($statusCmd)) {
@@ -718,6 +1142,27 @@ class chauffage extends eqLogic
             $tempCmd->event($temperature);
         }
 
+        // Détection du décollage (+0,2 °C) pour mesurer le temps mort d'inertie
+        $modeCmd = $this->getCmd(null, 'mode');
+        if (is_object($modeCmd) && $modeCmd->execCmd() === self::MODE_CHAUFFE) {
+            if ($this->getCache('elapsed', -1) != -1 && $this->getCache('rise_start_ts', -1) == -1) {
+                $startTemp = $this->getCache('temperature', $temperature);
+                if (is_numeric($startTemp) && ($temperature - (float) $startTemp) >= 0.2) {
+                    $this->setCache('rise_start_ts', microtime(true));
+                    $this->setCache('rise_start_temp', $temperature);
+                }
+            }
+        }
+
+        // Enregistrement immédiat de l'heure d'atteinte si une anticipation est suivie
+        $targetTs = (int) $this->getCache('anticipation_target_ts', 0);
+        if ($targetTs > 0 && (int) $this->getCache('anticipation_reached_ts', 0) === 0) {
+            $targetTemp = $this->getCache('anticipation_target_temp', null);
+            if (is_numeric($targetTemp) && $temperature >= ((float) $targetTemp - 0.1)) {
+                $this->setCache('anticipation_reached_ts', time());
+            }
+        }
+
         // Vérification watchdog sonde muette et pause ouverture
         if ($this->checkSensorWatchdog() || (int) $this->getCache('window_pause', 0) === 1) {
             return;
@@ -747,6 +1192,8 @@ class chauffage extends eqLogic
             $stopped = $this->pasDeChauffe();
             if ($stopped) {
                 $this->recordSecondsPerDegree($temperature, $this->getExternalTemperature());
+        $this->setCache('anticipation_target_ts', 0);
+        $this->setCache('anticipation_reached_ts', 0);
             }
         } elseif ($this->getCache('short_cycle_wait', '') !== '') {
             $this->setCache('short_cycle_wait', '');
@@ -788,11 +1235,17 @@ class chauffage extends eqLogic
         $this->actionsChauffage();
         $this->setCache('retries', max(0, (int) $this->getNumericConfig('nombre_essais', 1)));
         $this->setCache('elapsed', microtime(true));
+        $this->setCache('rise_start_ts', -1);
+        $this->setCache('learning_tainted', 0);
+        $this->setCache('learning_taint_reason', '');
+        $this->setCache('ext_temperature_start', $this->getExternalTemperature());
         $this->setCache('last_chauffe_start', time());
 
         $tempCmd = $this->getCmd(null, 'temperature');
         if (is_object($tempCmd)) {
-            $this->setCache('temperature', $tempCmd->execCmd());
+            $startTemp = $tempCmd->execCmd();
+            $this->setCache('temperature', $startTemp);
+            $this->setCache('rise_start_temp', $startTemp);
         }
         if ($hadWait) {
             $this->refreshWidget();
@@ -821,6 +1274,7 @@ class chauffage extends eqLogic
             if ($minRunMin > 0) {
                 $lastStart = (int) $this->getCache('last_chauffe_start', 0);
                 if ($lastStart > 0 && (time() - $lastStart) < ($minRunMin * 60)) {
+                    $this->markLearningTainted(__('arrêt différé anti-court-cycle', __FILE__));
                     if ($this->getCache('short_cycle_wait', '') !== 'stop') {
                         $this->setCache('short_cycle_wait', 'stop');
                         $this->refreshWidget();
@@ -829,6 +1283,11 @@ class chauffage extends eqLogic
                     return false;
                 }
             }
+        }
+
+        if ($_force) {
+            $this->setCache('elapsed', -1);
+            $this->setCache('rise_start_ts', -1);
         }
 
         $hadWait = ($this->getCache('short_cycle_wait', '') !== '');
@@ -939,8 +1398,9 @@ class chauffage extends eqLogic
             $isMute = $chauffage->checkSensorWatchdog();
             $isPausedByOpening = $chauffage->checkOpenings();
 
-            // Statistiques temps de chauffe journalier
+            // Statistiques temps de chauffe journalier & rétroaction d'anticipation
             $chauffage->updateDailyHeatingTime();
+            $chauffage->checkAnticipationFeedback();
 
             // Répétition des ordres (fiabilisation radio)
             $retries = (int) $chauffage->getCache('retries', 0);
@@ -1010,18 +1470,18 @@ class chauffage extends eqLogic
                 $temperature = (float) $rawTemp;
                 $consigne = (float) $rawConsigne;
                 $temperatureVisee = $consigne + $chauffage->getNumericConfig('hysteresis_max', 1);
-                $tempSecParDegre = $chauffage->getNumericConfig('temp_sec_par_degre', 0);
                 $diffTemp = max(0.0, $temperatureVisee - $temperature);
 
-                // Interpolation linéaire si sonde extérieure valide et bornes distinctes
-                if ($tempExterieure !== null && $temperatureVisee != $tempSecParDegre) {
-                    $slope = (0.0 - $secondesParDegreConfig) / ($temperatureVisee - $tempSecParDegre);
-                    $secondesParDegre = max(0.0, $secondesParDegreConfig + ($tempExterieure - $tempSecParDegre) * $slope);
-                } else {
-                    $secondesParDegre = max(0.0, $secondesParDegreConfig);
+                $secondesParDegre = $chauffage->estimateSecondsPerDegree($tempExterieure, $temperatureVisee);
+                $deadTimeSec = $chauffage->getNumericConfig('temps_inertie', 0);
+                $anticipation = ($diffTemp > 0) ? ($deadTimeSec + $secondesParDegre * $diffTemp) : 0.0;
+
+                // Plafonnement par l'anticipation maximale configurée
+                $maxAnticipationMin = $chauffage->getNumericConfig('anticipation_max', 180);
+                if ($maxAnticipationMin > 0) {
+                    $anticipation = min($anticipation, $maxAnticipationMin * 60.0);
                 }
 
-                $anticipation = $secondesParDegre * $diffTemp;
                 $anticipatedTime = max(time(), $nextTime - (int) round($anticipation));
 
                 if (is_object($nextOnDateCmd)) {
@@ -1032,6 +1492,12 @@ class chauffage extends eqLogic
                 }
 
                 if ($diffTemp > 0 && $diffTime <= $anticipation) {
+                    $chauffage->setCache('anticipation_target_ts', $nextTime);
+                    $chauffage->setCache('anticipation_target_temp', $temperatureVisee);
+                    $chauffage->setCache('anticipation_reached_ts', 0);
+                    $chauffage->setCache('anticipation_initial_diff', $diffTemp);
+                    $chauffage->setCache('anticipation_t_ext', $tempExterieure);
+
                     $chauffage->on();
                     // Force la chauffe si la température actuelle se trouve dans la bande morte d'hystérésis
                     if ($temperature < $temperatureVisee) {
@@ -1041,7 +1507,7 @@ class chauffage extends eqLogic
                     log::add(
                         'chauffage',
                         'info',
-                        $chauffage->getHumanName() . ' : Anticipation déclenchée (T° Ext. : ' . $extLabel . ', Secondes par degré : ' . round($secondesParDegre, 1) . ')'
+                        $chauffage->getHumanName() . ' : Anticipation déclenchée (' . round($anticipation / 60) . ' min, T° Ext. : ' . $extLabel . ', ' . round($secondesParDegre, 1) . ' s/°C, inertie : ' . round($deadTimeSec) . ' s)'
                     );
                 }
             } else {
@@ -1072,6 +1538,8 @@ class chauffage extends eqLogic
             'hysteresis_max',
             'nombre_essais',
             'secondes_par_degre',
+            'temps_inertie',
+            'anticipation_max',
             'delai_sonde_muette',
             'duree_min_chauffe',
             'duree_min_arret',
@@ -1088,6 +1556,15 @@ class chauffage extends eqLogic
         $stepRaw = $this->getConfiguration('step_consigne', '');
         if ($stepRaw !== '' && (!is_numeric($stepRaw) || (float) $stepRaw <= 0)) {
             $this->setConfiguration('step_consigne', 0.5);
+        }
+
+        $minDiffRaw = $this->getConfiguration('learn_min_diff', '');
+        if ($minDiffRaw !== '') {
+            if (!is_numeric($minDiffRaw) || (float) $minDiffRaw < 0.5) {
+                $this->setConfiguration('learn_min_diff', 0.5);
+            } elseif ((float) $minDiffRaw > 10.0) {
+                $this->setConfiguration('learn_min_diff', 10.0);
+            }
         }
     }
 

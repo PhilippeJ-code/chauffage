@@ -287,12 +287,48 @@ $eqLogics = eqLogic::byType($plugin->getId());
             </div>
 
             <div class="form-group">
-              <label class="col-sm-2 control-label">{{Apprentissage automatique}}
+              <label class="col-sm-2 control-label">{{Temps mort d'inertie (s)}}
                 <sup><i class="fas fa-question-circle tooltips"
-                    title="{{Ajuste automatiquement les secondes par degré par moyenne glissante lors des montées en température >= 3 °C}}"></i></sup>
+                    title="{{Latence entre le démarrage et la hausse effective (+0,2 °C), appris automatiquement si l'apprentissage est activé}}"></i></sup>
               </label>
               <div class="col-sm-2">
+                <input type="number" step="10" min="0" class="eqLogicAttr form-control tooltips" data-l1key="configuration"
+                  data-l2key="temps_inertie" placeholder="0" />
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label class="col-sm-2 control-label">{{Anticipation maximale (min)}}
+                <sup><i class="fas fa-question-circle tooltips"
+                    title="{{Durée maximale d'anticipation autorisée avant un événement calendrier (0 = sans limite)}}"></i></sup>
+              </label>
+              <div class="col-sm-2">
+                <input type="number" step="5" min="0" class="eqLogicAttr form-control tooltips" data-l1key="configuration"
+                  data-l2key="anticipation_max" placeholder="180" />
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label class="col-sm-2 control-label">{{Montée min apprentissage (°C)}}
+                <sup><i class="fas fa-question-circle tooltips"
+                    title="{{Hausse minimale de température requise sur un cycle pour valider une mesure d'apprentissage (1.5 °C par défaut)}}"></i></sup>
+              </label>
+              <div class="col-sm-2">
+                <input type="number" step="0.1" min="0.5" max="10" class="eqLogicAttr form-control tooltips" data-l1key="configuration"
+                  data-l2key="learn_min_diff" placeholder="1.5" />
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label class="col-sm-2 control-label">{{Apprentissage automatique}}
+                <sup><i class="fas fa-question-circle tooltips"
+                    title="{{Ajuste automatiquement secondes par degré et inertie (régression linéaire, filtre anti-aberrations et rétroaction d'arrivée)}}"></i></sup>
+              </label>
+              <div class="col-sm-4">
                 <input type="checkbox" class="eqLogicAttr" data-l1key="configuration" data-l2key="auto_learn_spd" />
+                <a class="btn btn-warning btn-xs" id="bt_resetLearning" style="margin-left:15px;">
+                  <i class="fas fa-undo"></i> {{Réinitialiser l'apprentissage}}
+                </a>
               </div>
             </div>
           </fieldset>

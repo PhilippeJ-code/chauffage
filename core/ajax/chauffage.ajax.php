@@ -16,28 +16,26 @@
  * along with Jeedom. If not, see <http://www.gnu.org/licenses/>.
  */
 
-try 
-{
+try {
     require_once dirname(__FILE__) . '/../../../../core/php/core.inc.php';
     include_file('core', 'authentification', 'php');
 
-    if (!isConnect('admin')) 
-    {
+    if (!isConnect('admin')) {
         throw new Exception(__('401 - Accès non autorisé', __FILE__));
     }
-    
-    /* 
-        Fonction permettant l'envoi de l'entête 'Content-Type: application/json'
-        En V3 : indiquer l'argument 'true' pour contrôler le token d'accès Jeedom
-        En V4 : autoriser l'exécution d'une méthode 'action' en GET en indiquant le(s) nom(s) de(s) action(s) dans un tableau en argument
-    */  
 
     ajax::init();
 
+    if (init('action') === 'resetLearning') {
+        $eqLogic = chauffage::byId(init('id'));
+        if (!is_object($eqLogic)) {
+            throw new Exception(__('Équipement Chauffage introuvable : ', __FILE__) . init('id'));
+        }
+        $eqLogic->resetLearning();
+        ajax::success();
+    }
+
     throw new Exception(__('Aucune méthode correspondante à : ', __FILE__) . init('action'));
-    /*     * *********Catch exception*************** */
-} 
-catch (Exception $e) 
-{
+} catch (Exception $e) {
     ajax::error(displayException($e), $e->getCode());
 }

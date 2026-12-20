@@ -18,7 +18,10 @@ Ce plugin permet de piloter un équipement de chauffage en mode **ON/OFF** à pa
 - **Nombre de répétitions** : nombre de renvois supplémentaires des commandes de démarrage/arrêt (1 fois par minute) afin de pallier une éventuelle perte de transmission.
 - **Délai max sonde muette (min)** : coupe la chauffe par sécurité et génère une alerte dans le centre de messages Jeedom si la sonde intérieure ne répond plus au-delà de ce délai (`0` = désactivé).
 - **Durée min de chauffe / d'arrêt (min)** : protection anti-court-cycle évitant les bascules trop rapprochées par hystérésis (`0` = désactivé). Les arrêts de sécurité (Off, sonde muette, ouverture, désactivation) restent toujours immédiats.
-- **Température minimum (°C)**, **Secondes par degré** et **Apprentissage automatique** : paramètres utilisés pour anticiper la chauffe avant le prochain passage en `On` programmé dans le plugin **Agenda (Calendar)**. L'apprentissage automatique ajuste progressivement `Secondes par degré` par moyenne glissante lors des montées en température >= 3 °C.
+- **Température minimum (°C)**, **Secondes par degré**, **Temps mort d'inertie (s)**, **Anticipation maximale (min)**, **Montée min apprentissage (°C)** et **Apprentissage automatique** :
+  - calculent l'anticipation avant le prochain passage en `On` du plugin **Agenda (Calendar)** selon la formule `temps_inertie + spd(T_ext) × ΔT`, plafonnée par `Anticipation maximale` (`180 min` par défaut) ;
+  - l'apprentissage automatique invalide les cycles perturbés (ouverture, sonde muette, arrêt différé anti-court-cycle), utilise les températures intérieures et extérieures moyennes du cycle, sépare le temps mort d'inertie (`+0,2 °C`) de la vitesse de montée, rejette les valeurs aberrantes (`> ±50 %`), adapte progressivement son poids selon le nombre de cycles et l'amplitude de montée, bascule en régression linéaire 2 paramètres sur les 20 derniers cycles dès que 5 mesures couvrent ≥ 5 °C d'écart extérieur, et applique une rétroaction d'arrivée à l'heure cible du calendrier ;
+  - un bouton **Réinitialiser l'apprentissage** permet de repartir à zéro (après travaux ou changement de matériel).
 - **Actions démarrage / arrêt chauffage** : commandes exécutées lorsque le mode passe en `Chauffe` ou `Stoppé` (réordonnables par glisser-déposer).
 
 ### Onglet Ouvertures

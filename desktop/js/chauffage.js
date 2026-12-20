@@ -121,6 +121,57 @@ function initSortableActionLists() {
       return;
     }
 
+    const resetLearnBtn = event.target.closest('#bt_resetLearning');
+    if (resetLearnBtn) {
+      const idInput = document.querySelector('.eqLogicAttr[data-l1key="id"]');
+      const eqLogicId = idInput ? (typeof idInput.jeeValue === 'function' ? idInput.jeeValue() : idInput.value) : '';
+      if (!eqLogicId) {
+        jeedomUtils.showAlert({ message: '{{Veuillez sauvegarder l\'équipement avant de réinitialiser l\'apprentissage.}}', level: 'warning' });
+        return;
+      }
+      const doReset = () => {
+        const ajaxOptions = {
+          type: 'POST',
+          url: 'plugins/chauffage/core/ajax/chauffage.ajax.php',
+          data: {
+            action: 'resetLearning',
+            id: eqLogicId
+          },
+          dataType: 'json',
+          error: function (request, status, error) {
+            handleAjaxError(request, status, error);
+          },
+          success: function (data) {
+            if (data.state !== 'ok') {
+              jeedomUtils.showAlert({ message: data.result || '{{Erreur lors de la réinitialisation}}', level: 'danger' });
+              return;
+            }
+            const inertieInput = document.querySelector('.eqLogicAttr[data-l1key="configuration"][data-l2key="temps_inertie"]');
+            if (inertieInput) {
+              inertieInput.value = '0';
+            }
+            jeedomUtils.showAlert({ message: '{{Historique d\'apprentissage réinitialisé avec succès.}}', level: 'success' });
+          }
+        };
+        if (typeof domUtils !== 'undefined' && typeof domUtils.ajax === 'function') {
+          domUtils.ajax(ajaxOptions);
+        } else if (typeof $ !== 'undefined') {
+          $.ajax(ajaxOptions);
+        }
+      };
+
+      if (typeof jeeDialog !== 'undefined' && typeof jeeDialog.confirm === 'function') {
+        jeeDialog.confirm('{{Voulez-vous vraiment réinitialiser l\'historique d\'apprentissage et le temps d\'inertie de cet équipement ?}}', (result) => {
+          if (result) {
+            doReset();
+          }
+        });
+      } else if (window.confirm('{{Voulez-vous vraiment réinitialiser l\'historique d\'apprentissage et le temps d\'inertie de cet équipement ?}}')) {
+        doReset();
+      }
+      return;
+    }
+
     const addBtn = event.target.closest('.addAction');
     if (addBtn) {
       addAction({}, addBtn.getAttribute('data-type'));
