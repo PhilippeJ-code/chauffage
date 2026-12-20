@@ -1,11 +1,16 @@
-# Template de plugin pour Jeedom
+# Plugin Chauffage pour Jeedom
 
-Ce "template de plugin" sert de base à la réalisation de plugins pour **Jeedom**.
+Plugin de gestion de chauffage en mode **ON/OFF** pour **Jeedom 4.4+** avec gestion d'hystérésis, répétition des commandes et anticipation basée sur le plugin **Agenda (Calendar)** et la température extérieure.
 
-La documentation générale relative à la conception de plugin est consultable [ici](https://doc.jeedom.com/fr_FR/dev/). Dans le détail :   
-* [Utilisation du template de plugin](https://doc.jeedom.com/fr_FR/dev/plugin_template) : Le template de plugin est une base de plugin pour Jeedom qui doit être adaptée avec l'id de votre plugin et à laquelle il suffit d'ajouter vos propres fonctions. 
-* [Fichier info.json](https://doc.jeedom.com/fr_FR/dev/structure_info_json) : Intégré depuis la version 3.0 de Jeedom, le fichier **info.json** est obligatoire pour le bon fonctionnement des plugins et leur bon déploiement sur le Market Jeedom.
-* [Icône du plugin](https://doc.jeedom.com/fr_FR/dev/Icone_de_plugin) : Afin de pouvoir être publié sur le Market Jeedom, tout plugin doit disposer d’une icône. Attention à ne pas utiliser le même code couleur que les icônes des plugins Jeedom officiels.
-* [Widget du plugin](https://doc.jeedom.com/fr_FR/dev/widget_plugin) : Présentation des différentes manières d'inclure des widgets personnalisés au plugin.
-* [Documentation du plugin](https://doc.jeedom.com/fr_FR/dev/documentation_plugin) : Présentation de la mise en place d'une documentation car un bon plugin n'est rien sans documentation adéquate.
-* [Publication du plugin](https://doc.jeedom.com/fr_FR/dev/publication_plugin) : Description des pré-requis indispensables à la publication du plugin.
+## Fonctionnalités
+
+- Régulation par consigne avec hystérésis minimale et maximale configurables.
+- Actions personnalisées au passage en **On**, en **Off**, au démarrage et à l'arrêt de la chauffe.
+- Répétition automatique des ordres de chauffe / arrêt (pour pallier les pertes de transmission radio).
+- Anticipation de la chauffe avant la prochaine programmation du plugin **Calendar**, ajustée linéairement en fonction de la température extérieure.
+- Mesure automatique du temps de montée en température (`Secondes par degré`).
+- Widget dédié pour Dashboard et Mobile.
+
+## Documentation
+
+Voir [docs/fr_FR/index.md](docs/fr_FR/index.md) et [docs/fr_FR/changelog.md](docs/fr_FR/changelog.md).

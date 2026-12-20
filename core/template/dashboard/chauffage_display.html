@@ -6,53 +6,40 @@
   <div class="classContenant#uid#" id="idResume#uid#">
 
     <div class="classFlex#uid#">
-
       <div class="classTuile#uid#">
-
-        <a href="#eqLink#" <span id="idNomObjet#uid#" class="cursor">#name_display#</span></a>
-
+        <a href="#eqLink#"><span id="idNomObjet#uid#" class="cursor">#name_display#</span></a>
       </div>
-
-    </div>
-    <div class="classFlex#uid#">
-
-      <div class="classTuile#uid#">
-        <img class="classStatut#uid# cursor" id="idStatutOn#uid#" src="plugins/chauffage/core/img/on.svg">
-        <img class="classStatut#uid# cursor" id="idStatutOff#uid#" src="plugins/chauffage/core/img/off.svg">
-
-        <span id="idStatutActuel#uid#"></span></br>
-
-      </div>
-
     </div>
 
     <div class="classFlex#uid#">
+      <div class="classTuile#uid#">
+        <img class="classStatut#uid# cursor" id="idStatutOn#uid#" src="plugins/chauffage/core/img/on.svg" alt="Désactiver">
+        <img class="classStatut#uid# cursor" id="idStatutOff#uid#" src="plugins/chauffage/core/img/off.svg" alt="Activer">
+        <span id="idStatutActuel#uid#"></span>
+      </div>
+    </div>
 
+    <div class="classFlex#uid#">
       <div class="classHauteTuile#uid#">
-        <img class="classMode#uid#" id="idMode#uid#" src="plugins/chauffage/core/img/flamme.svg">
+        <img class="classMode#uid#" id="idMode#uid#" src="plugins/chauffage/core/img/flamme.svg" alt="Chauffe en cours">
 
         <div class="classTemperature#uid# history cursor" data-cmd_id="#idTemperature#">
           <span id="idTemperature#uid#"></span>
         </div>
 
-        <div class="classTemperatureExterieure#uid#" data-cmd_id="#idTemperatureExterieure#">
+        <div class="classTemperatureExterieure#uid# history cursor" data-cmd_id="#idTemperatureExterieure#">
           <span id="idTemperatureExterieure#uid#"></span>
         </div>
 
         <div class="classConsigne#uid#">
-
-          <img id="idPlus#uid#" class="classFleches#uid#" src="plugins/chauffage/core/img/plus.svg">
+          <img id="idPlus#uid#" class="classFleches#uid# cursor" src="plugins/chauffage/core/img/plus.svg" alt="Augmenter la consigne">
           <span id="idConsigne#uid#" class="classValeurConsigne#uid#"></span>
-          <img id="idMoins#uid#" class="classFleches#uid#" src="plugins/chauffage/core/img/moins.svg">
-
+          <img id="idMoins#uid#" class="classFleches#uid# cursor" src="plugins/chauffage/core/img/moins.svg" alt="Diminuer la consigne">
         </div>
 
         <span id="idNextOnDate#uid#"></span>
         <span class="classLibelleTuile#uid#">Chauffage</span>
-
       </div>
-
-
     </div>
 
   </div>
@@ -103,20 +90,23 @@
 
   #idNomObjet#uid# {
     position: absolute;
-    width: 65%;
+    left: 8px;
+    right: 8px;
     top: 10px;
-    left: 50px;
     text-align: center;
     font-size: 14px;
     color: #808080 !important;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .classStatut#uid# {
     position: absolute;
     width: 20px;
     height: 20px;
-    left: 3px;
-    top: 3px;
+    left: 6px;
+    top: 9px;
     filter: invert(56%) sepia(0%) saturate(299%) hue-rotate(144deg) brightness(89%) contrast(94%);
   }
 
@@ -126,9 +116,9 @@
 
   #idStatutActuel#uid# {
     position: absolute;
-    width: 70%;
+    left: 28px;
+    right: 28px;
     top: 10px;
-    left: 30px;
     text-align: center;
     font-size: 14px;
   }
@@ -137,8 +127,8 @@
     position: absolute;
     width: 20px;
     height: 20px;
-    left: 3px;
-    top: 3px;
+    left: 5px;
+    top: 5px;
     filter: invert(56%) sepia(0%) saturate(299%) hue-rotate(144deg) brightness(89%) contrast(94%);
   }
 
@@ -202,137 +192,164 @@
 </style>
 
 <script type="text/javascript">
+  (() => {
+    let currentConsigne = NaN;
 
-  // Statut
-  //
-  jeedom.cmd.addUpdateFunction('#idStatut#', Update#uid#idStatut);
-  function Update#uid#idStatut(_options) {
-    if ((is_object(cmd1 = document.getElementById('idStatutOn#uid#'))) &&
-      (is_object(cmd2 = document.getElementById('idStatutOff#uid#'))) &&
-      (is_object(cmd3 = document.getElementById('idStatutActuel#uid#')))) {
-      if (_options.display_value == "On") {
-        cmd1.style.display = 'block';
-        cmd2.style.display = 'none';
-        cmd3.innerHTML = 'Mode On'
+    const formatTemp = (value, emptyFallback) => {
+      if (value === '' || value === null || value === undefined) {
+        return emptyFallback;
       }
-      else {
-        cmd1.style.display = 'none';
-        cmd2.style.display = 'block';
-        cmd3.innerHTML = 'Mode Off'
+      const num = parseFloat(value);
+      if (Number.isNaN(num)) {
+        return emptyFallback;
       }
-    }
-  }
-  Update#uid#idStatut({ display_value: '#statut#' });
+      return (Math.round(num * 10) / 10) + '°';
+    };
 
-  // Mode On
-  //
-  el = document.getElementById('idStatutOn#uid#');
-  el.removeEventListener('click', eventStatutOff);
-  el.addEventListener('click', eventStatutOff);
-
-  function eventStatutOff() {
-    jeedom.cmd.execute({
-      id: '#idStatutOff#'
-    });
-  };
-
-  // Mode Off
-  //
-  el = document.getElementById('idStatutOff#uid#');
-  el.removeEventListener('click', eventStatutOn);
-  el.addEventListener('click', eventStatutOn);
-
-  function eventStatutOn() {
-    jeedom.cmd.execute({
-      id: '#idStatutOn#'
-    });
-  };
-
-  jeedom.cmd.addUpdateFunction('#idTemperature#', Update#uid#idTemperature);
-  function Update#uid#idTemperature(_options) {
-    if ((is_object(cmd = document.getElementById('idTemperature#uid#')))) {
-      cmd.innerHTML = Math.round(_options.display_value * 10) / 10 + '°';
-    }
-  }
-  Update#uid#idTemperature({ display_value: '#temperature#' });
-
-  jeedom.cmd.addUpdateFunction('#idTemperatureExterieure#', Update#uid#idTemperatureExterieure);
-  function Update#uid#idTemperatureExterieure(_options) {
-    if ((is_object(cmd = document.getElementById('idTemperatureExterieure#uid#')))) {
-      cmd.innerHTML = Math.round(_options.display_value * 10) / 10 + '°';
-    }
-  }
-  Update#uid#idTemperatureExterieure({ display_value: '#temperatureExterieure#' });
-
-  jeedom.cmd.addUpdateFunction('#idMode#', Update#uid#idMode);
-  function Update#uid#idMode(_options) {
-    if ((is_object(cmd = document.getElementById('idMode#uid#')))) {
-      if (_options.display_value == "Chauffe") {
-        cmd.style.display = 'block';
+    // Statut
+    const updateStatut = (_options) => {
+      const cmdOn = document.getElementById('idStatutOn#uid#');
+      const cmdOff = document.getElementById('idStatutOff#uid#');
+      const cmdLabel = document.getElementById('idStatutActuel#uid#');
+      if (!cmdOn || !cmdOff || !cmdLabel) {
+        return;
       }
-      else {
-        cmd.style.display = 'none';
+      if (_options.display_value === 'On') {
+        cmdOn.style.display = 'block';
+        cmdOff.style.display = 'none';
+        cmdLabel.textContent = 'Mode On';
+      } else {
+        cmdOn.style.display = 'none';
+        cmdOff.style.display = 'block';
+        cmdLabel.textContent = 'Mode Off';
       }
+    };
+    if ('#idStatut#' !== '') {
+      jeedom.cmd.addUpdateFunction('#idStatut#', updateStatut);
     }
-  }
-  Update#uid#idMode({ display_value: '#mode#' });
+    updateStatut({ display_value: '#statut#' });
 
-  jeedom.cmd.addUpdateFunction('#idConsigne#', Update#uid#idConsigne);
-  function Update#uid#idConsigne(_options) {
-    if ((is_object(cmd = document.getElementById('idConsigne#uid#')))) {
-      cmd.innerHTML = Math.round(_options.display_value * 10) / 10 + '°';
+    const btnStatutOn = document.getElementById('idStatutOn#uid#');
+    if (btnStatutOn && '#idStatutOff#' !== '') {
+      btnStatutOn.addEventListener('click', () => {
+        jeedom.cmd.execute({ id: '#idStatutOff#' });
+      });
     }
-  }
-  Update#uid#idConsigne({ display_value: '#consigne#' });
 
-  jeedom.cmd.addUpdateFunction('#idNextOnDate#', Update#uid#idNextOnDate);
-  function Update#uid#idNextOnDate(_options) {
-    if ((is_object(cmd = document.getElementById('idNextOnDate#uid#')))) {
-      cmd.innerHTML = 'Chauffe à ' + _options.display_value;
+    const btnStatutOff = document.getElementById('idStatutOff#uid#');
+    if (btnStatutOff && '#idStatutOn#' !== '') {
+      btnStatutOff.addEventListener('click', () => {
+        jeedom.cmd.execute({ id: '#idStatutOn#' });
+      });
     }
-  }
-  Update#uid#idNextOnDate({ display_value: '#nextOnDate#' });
 
-  // Moins-Plus consigne température
-  //
-  document.getElementById("idMoins#uid#").onclick = function () {
-    if (is_object(cmd = document.querySelector('#idConsigne#uid#'))) {
-      var min = ('#minConsigne#' == '') ? Number.MIN_VALUE : parseFloat('#minConsigne#');
-      var stepConsigne = (isNaN(parseFloat('#stepConsigne#'))) ? 0.5 : parseFloat('#stepConsigne#');
-      if (parseFloat(cmd.innerHTML) >= min + stepConsigne) {
-        Update#uid#idConsigne({ display_value: parseFloat(cmd.innerHTML) - stepConsigne });
+    // Température intérieure
+    const updateTemperature = (_options) => {
+      const el = document.getElementById('idTemperature#uid#');
+      if (el) {
+        el.textContent = formatTemp(_options.display_value, '--°');
+      }
+    };
+    if ('#idTemperature#' !== '') {
+      jeedom.cmd.addUpdateFunction('#idTemperature#', updateTemperature);
+    }
+    updateTemperature({ display_value: '#temperature#' });
+
+    // Température extérieure
+    const updateTemperatureExterieure = (_options) => {
+      const el = document.getElementById('idTemperatureExterieure#uid#');
+      if (el) {
+        el.textContent = formatTemp(_options.display_value, '');
+      }
+    };
+    if ('#idTemperatureExterieure#' !== '') {
+      jeedom.cmd.addUpdateFunction('#idTemperatureExterieure#', updateTemperatureExterieure);
+    }
+    updateTemperatureExterieure({ display_value: '#temperatureExterieure#' });
+
+    // Mode de chauffe
+    const updateMode = (_options) => {
+      const el = document.getElementById('idMode#uid#');
+      if (el) {
+        el.style.display = (_options.display_value === 'Chauffe') ? 'block' : 'none';
+      }
+    };
+    if ('#idMode#' !== '') {
+      jeedom.cmd.addUpdateFunction('#idMode#', updateMode);
+    }
+    updateMode({ display_value: '#mode#' });
+
+    // Consigne
+    const updateConsigne = (_options) => {
+      const el = document.getElementById('idConsigne#uid#');
+      const parsed = parseFloat(_options.display_value);
+      currentConsigne = Number.isNaN(parsed) ? NaN : Math.round(parsed * 10) / 10;
+      if (el) {
+        el.textContent = formatTemp(currentConsigne, '--°');
+      }
+    };
+    if ('#idConsigne#' !== '') {
+      jeedom.cmd.addUpdateFunction('#idConsigne#', updateConsigne);
+    }
+    updateConsigne({ display_value: '#consigne#' });
+
+    // Prochaine chauffe
+    const updateNextOnDate = (_options) => {
+      const el = document.getElementById('idNextOnDate#uid#');
+      if (!el) {
+        return;
+      }
+      const val = (_options.display_value !== null && _options.display_value !== undefined)
+        ? String(_options.display_value).trim()
+        : '';
+      el.textContent = val !== '' ? ('Chauffe à ' + val) : '';
+    };
+    if ('#idNextOnDate#' !== '') {
+      jeedom.cmd.addUpdateFunction('#idNextOnDate#', updateNextOnDate);
+    }
+    updateNextOnDate({ display_value: '#nextOnDate#' });
+
+    // Moins-Plus consigne température
+    const minConsigne = ('#minConsigne#' === '' || Number.isNaN(parseFloat('#minConsigne#')))
+      ? -Infinity
+      : parseFloat('#minConsigne#');
+    const maxConsigne = ('#maxConsigne#' === '' || Number.isNaN(parseFloat('#maxConsigne#')))
+      ? Infinity
+      : parseFloat('#maxConsigne#');
+    const stepConsigne = Number.isNaN(parseFloat('#stepConsigne#'))
+      ? 0.5
+      : parseFloat('#stepConsigne#');
+
+    const applyConsigne = (newVal) => {
+      const clamped = Math.round(Math.max(minConsigne, Math.min(maxConsigne, newVal)) * 10) / 10;
+      if (clamped === currentConsigne) {
+        return;
+      }
+      updateConsigne({ display_value: clamped });
+      if ('#idThermostat#' !== '') {
         jeedom.cmd.execute({
-          id: '#idThermostat#', value:
-            { slider: cmd.innerHTML.replace("°", "").replace(" ", "") }
-        });
-      } else if (parseFloat(cmd.innerHTML) > min) {
-        Update#uid#idConsigne({ display_value: min });
-        jeedom.cmd.execute({
-          id: '#idThermostat#', value:
-            { slider: cmd.innerHTML.replace("°", "").replace(" ", "") }
+          id: '#idThermostat#',
+          value: { slider: clamped }
         });
       }
-    }
-  };
+    };
 
-  document.getElementById("idPlus#uid#").onclick = function () {
-    if (is_object(cmd = document.querySelector('#idConsigne#uid#'))) {
-      var max = ('#maxConsigne#' == '') ? Number.MAX_VALUE : parseFloat('#maxConsigne#');
-      var stepConsigne = (isNaN(parseFloat('#stepConsigne#'))) ? 0.5 : parseFloat('#stepConsigne#');
-      if (parseFloat(cmd.innerHTML) <= max - stepConsigne) {
-        Update#uid#idConsigne({ display_value: parseFloat(cmd.innerHTML) + stepConsigne });
-        jeedom.cmd.execute({
-          id: '#idThermostat#', value:
-            { slider: cmd.innerHTML.replace("°", "").replace(" ", "") }
-        });
-      } else if (parseFloat(cmd.innerHTML) < max) {
-        Update#uid#idConsigne({ display_value: max });
-        jeedom.cmd.execute({
-          id: '#idThermostat#', value:
-            { slider: cmd.innerHTML.replace("°", "").replace(" ", "") }
-        });
-      }
+    const btnMoins = document.getElementById('idMoins#uid#');
+    if (btnMoins) {
+      btnMoins.addEventListener('click', () => {
+        if (!Number.isNaN(currentConsigne)) {
+          applyConsigne(currentConsigne - stepConsigne);
+        }
+      });
     }
-  };
 
+    const btnPlus = document.getElementById('idPlus#uid#');
+    if (btnPlus) {
+      btnPlus.addEventListener('click', () => {
+        if (!Number.isNaN(currentConsigne)) {
+          applyConsigne(currentConsigne + stepConsigne);
+        }
+      });
+    }
+  })();
 </script>
